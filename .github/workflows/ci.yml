@@ -114,6 +114,19 @@ jobs:
           persist-credentials: false
       - run: ./scripts/check-docs-versions.sh
 
+  source-blocks:
+    name: Code block headers
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the check
+        run: ./scripts/test-check-source-blocks.sh
+      - name: Check code block headers
+        run: ./scripts/check-source-blocks.sh
+
   spelling:
     name: Spelling check
     runs-on: ubuntu-latest
@@ -139,6 +152,7 @@ jobs:
       - changes
       - shellcheck
       - docs-versions
+      - source-blocks
     runs-on: ubuntu-latest
     steps:
       - name: Check all jobs status

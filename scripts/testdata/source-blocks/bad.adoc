@@ -1,0 +1,69 @@
+= Shapes that must fail
+
+// expected.txt lists the line and the kind of each problem in this file.
+
+[,yaml]
+----
+a: 1
+----
+
+[,bash,subs="+attributes"]
+----
+echo
+----
+
+[subs="+attributes",console]
+----
+$ echo
+----
+
+[subs="+attributes", yaml, title="./policy.yaml"]
+----
+a: 1
+----
+
+[source, console]
+----
+$ echo
+----
+
+[yaml]
+----
+a: 1
+----
+
+[console,subs="+attributes"]
+----
+$ echo
+----
+
+// Blank lines do not stop the block attributes.
+[yaml]
+
+----
+a: 1
+----
+
+// A block title does not stop the block attributes.
+[shell]
+.A title
+----
+ls
+----
+
+// Code blocks inside an example block are checked.
+====
+[,go]
+----
+package main
+----
+====
+
+// The block below is not closed, so the next header is inside it.
+[source,yaml]
+----
+a: 1
+[source,text]
+----
+text
+----

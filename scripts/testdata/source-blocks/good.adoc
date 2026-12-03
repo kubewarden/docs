@@ -1,0 +1,106 @@
+= Shapes that must pass
+
+// Each block in this file is correct. The check must report nothing.
+
+[source,yaml]
+----
+a: 1
+----
+
+[source,yaml,subs="+attributes"]
+----
+a: {release-tag}
+----
+
+[source]
+----
+no language is allowed
+----
+
+// A comma inside quotes does not separate entries.
+[subs="verbatim,attributes"]
+----
+plain listing
+----
+
+[source,console,subs="+attributes",title="example.sh"]
+----
+$ echo
+----
+
+// A comma followed by a space inside quotes is allowed.
+[source,yaml,title="Foo, bar"]
+----
+a: 1
+----
+
+[#_an_id]
+.A title
+[source,go]
+----
+package main
+----
+
+[[legacy-anchor]]
+[source,bash]
+----
+echo
+----
+
+[literal]
+....
+literal text
+....
+
+[mermaid,subs="attributes"]
+....
+graph LR
+....
+
+[cols=",,",options="header",]
+|===
+|a |b |c
+|===
+
+.Collapsible example
+[%collapsible]
+====
+[source,shell]
+----
+ls
+----
+====
+
+[NOTE]
+====
+[source,json]
+----
+{}
+----
+====
+
+// Lines inside a Markdown fence are not headers.
+```yaml
+[,yaml]
+----
+```
+
+// An AsciiDoc example inside a code block, with a longer delimiter.
+[source,asciidoc]
+------
+[yaml]
+----
+a: 1
+----
+------
+
+// Lines inside a comment block are not headers.
+////
+[,yaml]
+----
+////
+
+[source,text]
+----
+done
+----
