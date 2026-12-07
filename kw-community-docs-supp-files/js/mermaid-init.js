@@ -1,4 +1,4 @@
-import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@12.3.0/dist/mermaid.esm.min.mjs';
+import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@12.4.0/dist/mermaid.esm.min.mjs';
 
 const diagrams = [...document.querySelectorAll('.mermaid')].map(element => ({ element, source: element.textContent }));
 let pending = Promise.resolve();
