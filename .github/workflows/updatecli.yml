@@ -20,7 +20,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Updatecli
-        uses: updatecli/updatecli-action@8aa7bec31d6463e47c947f06c6b1df7dba276e07 # v3.11.0
+        uses: updatecli/updatecli-action@61b386bb42dc7da99f679617a8139e0f167172df # v3.13.0
 
       - name: Promote docs version and update CLI reference paths
         run: "updatecli compose apply --file updatecli/bump-documentation-version.yaml"
@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Updatecli
-        uses: updatecli/updatecli-action@8aa7bec31d6463e47c947f06c6b1df7dba276e07 # v3.11.0
+        uses: updatecli/updatecli-action@61b386bb42dc7da99f679617a8139e0f167172df # v3.13.0
 
       - name: Promote docs version and update CLI reference paths
         run: "updatecli compose apply --file updatecli/sbomscanner-bump-documentation-version.yaml"
@@ -58,7 +58,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Updatecli
-        uses: updatecli/updatecli-action@8aa7bec31d6463e47c947f06c6b1df7dba276e07 # v3.11.0
+        uses: updatecli/updatecli-action@61b386bb42dc7da99f679617a8139e0f167172df # v3.13.0
 
       - name: Promote docs version and update CRD and CLI reference paths
         run: "updatecli compose apply --file updatecli/runtime-enforcer-bump-documentation-version.yaml"
@@ -77,7 +77,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Updatecli
-        uses: updatecli/updatecli-action@8aa7bec31d6463e47c947f06c6b1df7dba276e07 # v3.11.0
+        uses: updatecli/updatecli-action@61b386bb42dc7da99f679617a8139e0f167172df # v3.13.0
 
       - name: Promote docs version and update CRD reference paths
         run: "updatecli compose apply --file updatecli/network-enforcer-bump-documentation-version.yaml"
