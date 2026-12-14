@@ -1,6 +1,6 @@
 include::partial$variables.adoc[]
 = {ne-name} use cases
-:revdate: 2026-11-23
+:revdate: 2026-12-14
 :page-revdate: {revdate}
 :description: Example use cases for {ne-name}. Learn network policies from traffic, review them, monitor them, and enforce them on Istio ambient, Calico, or Cilium.
 :keywords: {ne-name}, documentation, use cases
@@ -27,7 +27,8 @@ I install {ne-short-name} once, for the whole cluster. I point it at the
 {flow-source-term} of my data plane. Learning starts at once and needs no
 configuration per workload.
 
-For each Deployment, StatefulSet, and DaemonSet that carries traffic,
+For each Deployment, StatefulSet, and DaemonSet that carries traffic in a
+namespace that matches the learning selector,
 {ne-short-name} creates a {workloadnetworkpolicyproposal-cr}. One proposal
 covers one workload and one {direction-term}. The proposal contains the
 {peer-term}s, protocols, and ports that {ne-short-name} observed. This list
@@ -57,9 +58,9 @@ the label {promote-label-term} to `monitor` on the proposal.
 {ne-short-name} creates a {workloadnetworkpolicy-cr} and removes the
 proposal. Nothing is enforced yet.
 
-If I delete the `WorkloadNetworkPolicy`, {ne-short-name} learns a new
-proposal for the workload. If I delete the workload, Kubernetes removes its
-proposals with it.
+If I delete the `WorkloadNetworkPolicy` and the namespace matches the learning
+selector, {ne-short-name} can learn a new proposal for the workload. If I
+delete the workload, Kubernetes removes its proposals with it.
 
 See xref:explanations/phases.adoc#_transitions[Transitions].
 
