@@ -240,9 +240,8 @@ AuthorizationPolicy by the reconciler. + |  | Optional +
 
 
 ViolationInfo holds the details of a single network policy violation without
-the controller-assigned ID. Backend scrapers produce observations in this
-shape (see violation.Observation); the controller assigns the ID
-when it persists the record into wnp.Status.Violations.
+the controller-assigned ID and occurrence bookkeeping. Backend scrapers
+produce observations in this shape (see violation.Observation).
 
 
 
@@ -335,6 +334,15 @@ Stored as int64 (not uint64) for compatibility with the Kubernetes +
 field-management machinery used by controller-runtime's test +
 fixtures; the counter is monotonically increasing and never goes +
 negative, so the sign bit is never set in practice. + |  | 
+| *`occurrences`* __integer__ | Occurrences counts how many observations were merged into this record, +
+including ones with an older Timestamp. Like ViolationCount it counts +
+scraper events, not unique sessions, but per record rather than per +
+policy. + | 1 | Optional +
+
+| *`firstObservedTimestamp`* __link:https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#time-v1-meta[$$Time$$]__ | FirstObservedTimestamp is the event timestamp of the observation that +
+created this record. It is never lowered by out-of-order observations, +
+and is zero for records persisted before this field existed. + |  | Optional +
+
 |===
 
 
