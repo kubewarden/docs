@@ -1,6 +1,6 @@
 include::partial$variables.adoc[]
 = Glossary
-:revdate: 2026-11-23
+:revdate: 2026-12-14
 :page-revdate: {revdate}
 :description: Terms used in the {ne-name} documentation: custom resources, labels, providers and backends, phases, and the data plane features that the enforcer depends on.
 :doc-persona: kubewarden-all
@@ -227,8 +227,10 @@ are created.
 The first <<_phase,phase>>. The <<_scraper,scraper>> observes
 <<_flow,flows>>. The <<_controller,controller>> writes them to a
 <<_workloadnetworkpolicyproposal,WorkloadNetworkPolicyProposal>> for each
-workload and <<_direction,direction>>. Nothing is blocked. Learning is
-cluster-wide. On Istio, the controller learns from events that the node agents collect, not from past log files. Learning stops for a workload and direction
+workload and <<_direction,direction>>. Nothing is blocked. By default,
+learning covers all namespaces. You can limit the scope with a
+xref:howtos/production-deployments.adoc#_learning_scope[namespace selector].
+On Istio, the controller learns from events that the node agents collect, not from past log files. Learning stops for a workload and direction
 when a <<_workloadnetworkpolicy,WorkloadNetworkPolicy>> with the same name
 exists.
 
@@ -434,7 +436,8 @@ The resource that holds the enforced <<_allow-list,allow-list>> of one
 creates it on <<_promotion,promotion>>. You can also write one by hand. The
 controller renders it to a <<_native-policy-object,native policy object>>.
 Its status holds the <<_violation-record,violation records>>. If you delete
-it, learning starts again for that workload and direction.
+it and the namespace matches the learning selector, learning can start again
+for that workload and direction.
 
 [#_workloadnetworkpolicyproposal]
 === WorkloadNetworkPolicyProposal

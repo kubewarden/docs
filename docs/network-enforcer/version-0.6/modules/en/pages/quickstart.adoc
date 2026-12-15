@@ -2,7 +2,7 @@ include::partial$variables.adoc[]
 
 = {ne-name} Quick Start
 :description: Follow the steps to prepare a cluster, deploy with Helm, and observe network policy proposals and enforcement
-:revdate: 2026-11-23
+:revdate: 2026-12-14
 :page-revdate: {revdate}
 :page-aliases: installation/quickstart.adoc
 :doc-persona: ["kubewarden-operator"]
@@ -149,8 +149,9 @@ allowed to reach port `18080` of the pods selected by `app: http-server`.
 
 Both providers report full flows, so {ne-short-name} creates an egress proposal for the client and an
 ingress proposal for the server.
-Learning is cluster-wide, so you also see proposals for the workloads that talk to each other in the
-system namespaces.
+By default, learning covers all namespaces. You can also see proposals for
+workloads that communicate in the system namespaces. To limit the learning
+scope, see xref:howtos/production-deployments.adoc#_learning_scope[Learning scope].
 The listing below is from a Calico cluster.
 On Cilium, the system names differ (`hubble-relay`, `cilium-operator`, …), but the two `default`
 proposals are the same:

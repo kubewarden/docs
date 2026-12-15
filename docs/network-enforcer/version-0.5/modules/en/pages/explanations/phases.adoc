@@ -2,7 +2,7 @@ include::partial$variables.adoc[]
 
 = {ne-name} phases: learn, monitor, protect
 :description: Learn how to move between the learn, monitor, and protect phases to manage network policies, observe traffic flows, create proposals, and update policies
-:revdate: 2026-11-23
+:revdate: 2026-12-14
 :page-revdate: {revdate}
 :page-aliases: phases.adoc
 :doc-persona: ["kubewarden-all"]
@@ -21,9 +21,9 @@ xref:explanations/architecture.adoc#_workload_targeting[Workload targeting].
 === What happens during this phase
 
 * *Traffic is not blocked.*
-* {ne-short-name} observes flows after the controller is running, and turns those flows into `WorkloadNetworkPolicyProposal` objects.
+* {ne-short-name} observes flows after the controller starts. It turns those flows into `WorkloadNetworkPolicyProposal` objects in namespaces that match the xref:howtos/production-deployments.adoc#_learning_scope[learning selector].
 * *Istio backend* (`controller.provider.name` `istio`): Istio ambient L4 authorization is enforced on the receiving side, so learning creates *only an ingress* proposal on the destination workload.
-* *Kubernetes backend* (`controller.provider.name` `calico` or `cilium`): each observed connection updates *two* proposals, one per endpoint and direction.
+* *Kubernetes backend* (`controller.provider.name` `calico` or `cilium`): an observed connection can update a proposal for each endpoint and direction.
 ** Source workload: an *egress* proposal that allows traffic to the destination.
 ** Destination workload: an *ingress* proposal that allows traffic from the source.
 
@@ -41,7 +41,7 @@ Operationally, if you want complete proposals, install {ne-short-name} first and
 
 * *Enter*
 ** Deploy the controller with a provider (`controller.provider.name`: `istio`, `calico`, or `cilium`). See <<_backend-selection>>.
-** No per-workload configuration is required. Proposals are created as flows are observed.
+** No per-workload configuration is required. The controller creates proposals from observed flows in namespaces that match the learning selector.
 * *Leave*
 ** Promote the proposal. See <<_transitions>>.
 ** Promotion creates a `WorkloadNetworkPolicy` (in `monitor` or `protect` mode, depending on the label value) and then deletes the proposal.
@@ -75,7 +75,7 @@ NOTE: Monitor evaluation is best-effort. The Istio backend relies on ztunnel dry
 ** Ensure `.spec.mode: monitor` and that the backend-specific rules are populated (`spec.istio` or `spec.kubernetes`).
 * *Leave*
 ** *Monitor → Protect*: patch the `WorkloadNetworkPolicy` and set `.spec.mode: protect`.
-** *Monitor → Learn*: delete the `WorkloadNetworkPolicy`. Learning resumes on the next observed flow. See <<_transitions>>.
+** *Monitor → Learn*: delete the `WorkloadNetworkPolicy`. If the namespace matches the learning selector, learning can resume on the next observed flow. See <<_transitions>>.
 
 [#_monitor-phase-crds-created-updated-during-this-phase]
 === CRDs created/updated during this phase
@@ -117,7 +117,7 @@ WARNING: The Istio backend learns and enforces only on the destination (ingress)
 ** Promote a proposal with `networkenforcer.kubewarden.io/promote=protect`, or patch an existing `WorkloadNetworkPolicy` and set `.spec.mode: protect`.
 * *Leave*
 ** *Protect → Monitor*: update the `WorkloadNetworkPolicy` and set `.spec.mode: monitor`.
-** *Protect → Learn*: delete the `WorkloadNetworkPolicy`. Learning resumes on the next observed flow. See <<_transitions>>.
+** *Protect → Learn*: delete the `WorkloadNetworkPolicy`. If the namespace matches the learning selector, learning can resume on the next observed flow. See <<_transitions>>.
 
 [#_protect-phase-crds-created-updated-during-this-phase]
 === CRDs created/updated during this phase
@@ -139,7 +139,7 @@ Promotion is explicit. {ne-short-name} does not turn a proposal into a policy un
 * *Leftover proposals*
 ** After promotion, a scraper can recreate a proposal at the same name before caches catch up. If a `WorkloadNetworkPolicy` already exists with `networkenforcer.kubewarden.io/promoted-from=<proposal-name>`, the leftover proposal is deleted. That usually happens as soon as the recreate is watched; if both objects sit idle, it is picked up on the next controller-runtime resync (defaulted to 10h).
 * *Return to learning*
-** Delete the `WorkloadNetworkPolicy`. The next observed flow creates or updates a `WorkloadNetworkPolicyProposal` again. If a leftover proposal is still around after you delete the policy, learning resumes by updating that object; delete it first if you want a clean slate.
+** Delete the `WorkloadNetworkPolicy`. If the namespace matches the learning selector, the next observed flow creates or updates a `WorkloadNetworkPolicyProposal`. If a leftover proposal exists after you delete the policy, learning updates that object. If you want a new proposal, delete the leftover proposal first.
 ** Creating a `WorkloadNetworkPolicy` by hand *without* `networkenforcer.kubewarden.io/promoted-from` does *not* remove a same-named proposal. Delete the proposal yourself in that case.
 * *Validating Admission Policies*
 ** The Helm chart installs two cluster-scoped `ValidatingAdmissionPolicy` resources, each with a binding. The first rejects a `WorkloadNetworkPolicyProposal` CREATE or UPDATE when `networkenforcer.kubewarden.io/promote` is present with a value other than `monitor` or `protect`. The check runs only when the label is set. Proposals without the label are admitted as usual.

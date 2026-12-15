@@ -1,6 +1,6 @@
 include::partial$variables.adoc[]
 = Configuring {ne-name} for production
-:revdate: 2026-11-23
+:revdate: 2026-12-14
 :page-revdate: {revdate}
 :description: Configure controller replicas, schedule the Istio log reader, and export violation events with {ne-name}.
 :keywords: ["{ne-name}", kubewarden, kubernetes, production, replicas, poddisruptionbudget, affinity, tolerations, priorityclass, resources, admission policies, pod security admission]
@@ -241,15 +241,49 @@ For a collector that requires mutual TLS, set `otel.clientCertificateSecretName`
 [#_learning_scope]
 == Learning scope
 
-The chart has no value that limits the learning scope. Learning is
-cluster-wide and starts when the controller starts. The provider decides
-which flows the controller sees:
+By default, `learning.namespaceSelector` matches every namespace. The
+controller can write a {workloadnetworkpolicyproposal-cr} for observed
+workloads in any namespace.
 
-* With the Istio provider, only the namespaces that carry the label
-  `istio.io/dataplane-mode=ambient` send traffic through ztunnel. That
-  label is the learning scope.
-* With the Calico or the Cilium provider, every flow that the data plane
-  reports is learned, in every namespace.
+In production, restrict the selector to the namespaces that you want to
+learn. For example, select namespaces with the label `env: prod`:
+
+[source,yaml]
+----
+learning:
+  namespaceSelector:
+    matchLabels:
+      env: prod
+----
+
+The controller writes an egress proposal only if the source workload
+namespace matches the selector. It writes an ingress proposal only if the
+destination workload namespace matches. A proposal can include a peer in a
+namespace that does not match the selector.
+
+The provider also limits the flows that the controller sees:
+
+* With Istio, traffic must pass through ztunnel. The label
+  `istio.io/dataplane-mode=ambient` enrolls a namespace in the ambient
+  mesh. The controller writes ingress proposals only.
+* With Calico or Cilium, the controller learns from flows that the data
+  plane reports.
+
+To disable learning in all namespaces, set the selector to `null`:
+
+[source,yaml]
+----
+learning:
+  namespaceSelector: null
+----
+
+[NOTE]
+====
+If you set `namespaceSelector` to `{}`, Helm merges it with the chart defaults.
+It does not disable learning.
+
+If the selector has no labels or expressions after the merge, the chart rejects it.
+====
 
 Learning stops for a workload and direction when a
 {workloadnetworkpolicy-cr} with the same name exists. You can learn the
