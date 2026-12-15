@@ -1,6 +1,6 @@
 include::partial$variables.adoc[]
 = Configuring {rte-name} for production
-:revdate: 2026-11-19
+:revdate: 2026-12-15
 :page-revdate: {revdate}
 :description: Configure the controller, the agent, and the PriorityClass of {rte-name} for high availability, scheduling, and reliable resource use.
 :keywords: ["{rte-name}", kubewarden, kubernetes, production, poddisruptionbudget, affinity, tolerations, priorityclass, resources, admission policies, pod security admission]
@@ -382,7 +382,7 @@ learning:
       env: prod
 ----
 
-Once every workload has a {workloadpolicy-cr}, set the selector to `{}` to
+Once every workload has a {workloadpolicy-cr}, set the selector to `null` to
 turn learning off.
 
 You can also learn policies in another cluster, for example staging, and
@@ -392,8 +392,14 @@ promote them there. If every production workload already carries the
 [source,yaml]
 ----
 learning:
-  namespaceSelector: {}
+  namespaceSelector: null
 ----
+
+[NOTE]
+====
+If you set `namespaceSelector` to `{}`, Helm merges this value with the
+chart defaults. The default selector stays, so learning does not stop.
+====
 
 See xref:howtos/learning_mode_configuration.adoc[Learning mode
 configuration] for more examples.

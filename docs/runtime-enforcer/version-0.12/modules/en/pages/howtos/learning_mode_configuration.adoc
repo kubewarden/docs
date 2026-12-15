@@ -2,7 +2,7 @@ include::partial$variables.adoc[]
 
 = {rte-name} Learning Mode Configuration
 :description: Configure learning mode to observe process executions and generate a WorkloadPolicyProposal with observed executable paths
-:revdate: 2026-11-19
+:revdate: 2026-12-15
 :page-revdate: {revdate}
 :page-aliases: learning_mode_configuration.adoc
 
@@ -36,8 +36,14 @@ You can adjust this behaviour at install/upgrade time:
 ----
 helm upgrade --install runtime-enforcer kubewarden/runtime-enforcer \
   --namespace runtime-enforcer \
-  --set-json 'learning.namespaceSelector={}'
+  --set-json 'learning.namespaceSelector=null'
 ----
++
+[NOTE]
+====
+If you set `namespaceSelector` to `{}`, Helm merges this value with the
+chart defaults. The default selector stays, so learning does not stop.
+====
 
 - Restrict learning to specific namespaces using a namespaceSelector:
 +
