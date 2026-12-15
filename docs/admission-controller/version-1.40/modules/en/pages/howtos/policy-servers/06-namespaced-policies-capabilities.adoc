@@ -165,9 +165,13 @@ helm upgrade --wait -n {admc-namespace} {admc-release} {admc-chart-location} \
   --set-json 'policyServer.namespacedPoliciesCapabilities=[]'
 ----
 
-Use `--set-json` to set an empty list on the command line. Do not use
-`--set 'policyServer.namespacedPoliciesCapabilities={}'`. Helm makes it into a
-list with one empty string, `[""]`, not an empty list.
+[NOTE]
+====
+If you are setting the values by flag and not by consuming a file with `-f
+values.yaml`, You must use `--set-json` to set an empty list on the command
+line. Do not use `--set 'policyServer.namespacedPoliciesCapabilities={}'`. Helm
+makes it into a list with one empty string, `[""]`, not an empty list.
+====
 
 Keep `policyServer.namespacedPoliciesCapabilities` set to `[]` in all later
 Helm upgrades, for example in your values file. If an upgrade does not set the
