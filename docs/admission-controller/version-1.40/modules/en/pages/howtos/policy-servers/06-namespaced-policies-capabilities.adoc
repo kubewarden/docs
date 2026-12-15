@@ -2,7 +2,7 @@ include::partial$variables.adoc[]
 
 = Controlling host capabilities for namespaced policies
 :page-languages: [en, de, es, fr, ja, pt, zh]
-:revdate: 2026-06-18
+:revdate: 2026-11-26
 :page-revdate: {revdate}
 :sidebar_label: Namespaced policy host capabilities
 :sidebar_position: 60
@@ -71,7 +71,7 @@ https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-con
 |===
 | Value | Meaning
 
-| _(unset)_
+| _(unset)_ or `null`
 | Allow all host capabilities (default, backwards-compatible)
 
 | `[*]`
@@ -146,27 +146,43 @@ spec:
     - "*"
 ----
 
+[#_configuring_default_policyserver_via_helm]
 == Configuring default PolicyServer via Helm
 
 The `admission-controller` Helm chart exposes
 `.Values.policyServer.namespacedPoliciesCapabilities` to configure the
-`default` PolicyServer. When unset, all host capabilities are allowed
-(backwards-compatible default).
+`default` PolicyServer. The default value is `["*"]`, which allows all host
+capabilities. A `null` value also allows all host capabilities. An empty list,
+`[]`, denies all host capabilities.
 
 To lock down the `default` PolicyServer so namespaced policies have no host
-capability access:
+capability access, set the Helm value to an empty list:
 
 [source,console,subs="+attributes"]
 ----
-helm upgrade --wait -n kubewarden admission-controller kubewarden/admission-controller \
-  --set 'policyServer.namespacedPoliciesCapabilities={}'
+helm upgrade --wait -n {admc-namespace} {admc-release} {admc-chart-location} \
+  --reuse-values \
+  --set-json 'policyServer.namespacedPoliciesCapabilities=[]'
 ----
+
+[NOTE]
+====
+If you are setting the values by flag and not by consuming a file with `-f
+values.yaml`, You must use `--set-json` to set an empty list on the command
+line. Do not use `--set 'policyServer.namespacedPoliciesCapabilities={}'`. Helm
+makes it into a list with one empty string, `[""]`, not an empty list.
+====
+
+Keep `policyServer.namespacedPoliciesCapabilities` set to `[]` in all later
+Helm upgrades, for example in your values file. If an upgrade does not set the
+value, the chart sets its default, `["*"]`, on the `default` PolicyServer.
 
 To allow only OCI and DNS capabilities:
 
 [source,console,subs="+attributes"]
 ----
-helm upgrade --wait -n kubewarden admission-controller kubewarden/admission-controller \
+helm upgrade --wait -n {admc-namespace} {admc-release} {admc-chart-location} \
+  --reuse-values \
   --set 'policyServer.namespacedPoliciesCapabilities={oci/*,net/v1/dns_lookup_host}'
 ----
 
@@ -266,9 +282,9 @@ apiVersion: policies.kubewarden.io/v1
 kind: PolicyServer
 metadata:
   name: for-namespaced-policies
-  namespace: kubewarden
 spec:
   image: {default-policy-server-image-tag}
+  replicas: 1
   namespacedPoliciesCapabilities: []
 ----
 
@@ -300,7 +316,7 @@ Wait for the policy to become active:
 
 [source,console,subs="+attributes"]
 ----
-kubectl wait --for=condition=PolicyActive clusteradmissionpolicy/ns-to-policyserver
+kubectl wait --for=condition=PolicyActive clusteradmissionpolicy/ns-to-policyserver --timeout=5m
 ----
 
 === 3. Label team Namespaces
@@ -324,9 +340,13 @@ exercising host capabilities:
 
 [source,console,subs="+attributes"]
 ----
-helm upgrade --wait -n kubewarden admission-controller kubewarden/admission-controller \
-  --set 'policyServer.namespacedPoliciesCapabilities={}'
+helm upgrade --wait -n {admc-namespace} {admc-release} {admc-chart-location} \
+  --reuse-values \
+  --set-json 'policyServer.namespacedPoliciesCapabilities=[]'
 ----
+
+Keep the value in all later Helm upgrades. Refer to
+xref:#_configuring_default_policyserver_via_helm[Configuring default PolicyServer via Helm].
 
 == Upgrade considerations
 
@@ -345,6 +365,17 @@ When upgrading from a {admc-name} version that predates this feature
   updated. The `ns-policyserver-mapper` policy only applies on `CREATE` and
   `UPDATE` operations. To migrate existing policies, trigger an update for each
   one after labeling their Namespace.
+
+When upgrading from a {admc-short-name} version earlier than `v1.40`:
+
+* An empty `namespacedPoliciesCapabilities` list now denies all host
+  capabilities to namespaced policies. Before, the Helm chart rendered no field
+  on the `default` PolicyServer for `policyServer.namespacedPoliciesCapabilities: []`.
+  The controller also removed an empty `spec.namespacedPoliciesCapabilities`
+  from a PolicyServer. In both cases, the PolicyServer allowed all host
+  capabilities.
+* If you set `[]` and your namespaced policies need host capabilities, list the
+  capabilities, or set `["*"]`. Review your policies before you upgrade.
 
 == Authoring and auditing a policy with host capability calls
 
