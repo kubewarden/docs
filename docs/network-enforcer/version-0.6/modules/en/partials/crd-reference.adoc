@@ -656,7 +656,9 @@ WorkloadRef identifies a Kubernetes workload.
 | *`ownerName`* __string__ | OwnerName is the name of the owner resource. + |  | Optional +
 
 | *`identity`* __string__ | Identity is the istio-specific workload identity. +
-This field is not populated for other providers. + |  | Optional +
+This field is not populated for other providers. It is the identity the +
+data plane reported for the workload, so it is empty when the workload has +
+none: a caller outside the mesh presents no SPIFFE identity. + |  | Optional +
 
 | *`selector`* __link:https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.35/#labelselector-v1-meta[$$LabelSelector$$]__ | Selector is the label selector for the workload. + |  | Optional +
 
