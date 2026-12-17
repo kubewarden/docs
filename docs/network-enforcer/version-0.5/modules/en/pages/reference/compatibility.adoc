@@ -86,7 +86,7 @@ For the equivalent `istioctl` command, see xref:quickstart.adoc#_option-1-istio-
 Set these values on the *Cilium* Helm chart, not on the {ne-short-name} chart:
 
 * `hubble.enabled=true` and `hubble.relay.enabled=true`. The controller reads flows from Hubble Relay.
-* `hubble.relay.tls.server.enabled=true` and `hubble.relay.tls.server.mtls=true`. Relay then accepts TLS connections on port `443` and checks the client certificate of the controller.
+* `hubble.tls.enabled=true`, `hubble.relay.tls.server.enabled=true`, and `hubble.relay.tls.server.mtls=true`. Relay then accepts TLS connections on port `443` and checks the client certificate of the controller.
 
 For the commands on an existing cluster, see xref:howtos/existing-clusters.adoc#_cilium[Cilium].
 

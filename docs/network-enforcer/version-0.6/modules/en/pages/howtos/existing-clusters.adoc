@@ -68,6 +68,7 @@ The controller connects to `hubble-relay.kube-system.svc:443` with mutual TLS.
 Set these values on the Cilium Helm chart:
 
 * `hubble.enabled=true`
+* `hubble.tls.enabled=true`
 * `hubble.relay.enabled=true`
 * `hubble.relay.tls.server.enabled=true`
 * `hubble.relay.tls.server.mtls=true`
@@ -76,8 +77,19 @@ The default Cilium values do not turn on Hubble Relay.
 They also do not turn on TLS for the Relay server.
 Without TLS, the `hubble-relay` Service uses port `80`, and the controller cannot connect on port `443`.
 
+The default value of `hubble.tls.enabled` is `true`.
+An existing cluster can have the value `false`, and an upgrade keeps this value.
+With `false`, the Service uses port `443`, but Relay does not use TLS.
+
 With the default certificate values, Cilium creates the client certificate in the Secret `hubble-relay-client-certs` in `kube-system`.
 {ne-short-name} reads this Secret through the Kubernetes API.
+
+[NOTE]
+====
+The examples on this page use the automatic certificate generation of Cilium.
+If you manage the Hubble certificates yourself, Cilium does not create the Secret `hubble-relay-client-certs`.
+In this case, {ne-short-name} needs this Secret in `kube-system`, with the keys `ca.crt`, `tls.crt`, and `tls.key`.
+====
 
 Make sure that the Cilium version is supported.
 See the xref:reference/compatibility.adoc#_provider-matrix[provider matrix].
@@ -101,7 +113,9 @@ helm upgrade <release-name> cilium/cilium \
   --version <cilium-version> \
   --reuse-values \
   --set hubble.enabled=true \
+  --set hubble.tls.enabled=true \
   --set hubble.relay.enabled=true \
+  --set hubble.relay.rollOutPods=true \
   --set hubble.relay.tls.server.enabled=true \
   --set hubble.relay.tls.server.mtls=true
 ----
@@ -129,7 +143,9 @@ cilium version
 ----
 cilium upgrade --version <cilium-version> \
   --set hubble.enabled=true \
+  --set hubble.tls.enabled=true \
   --set hubble.relay.enabled=true \
+  --set hubble.relay.rollOutPods=true \
   --set hubble.relay.tls.server.enabled=true \
   --set hubble.relay.tls.server.mtls=true
 ----
@@ -168,8 +184,11 @@ spec:
   valuesContent: |-
     hubble:
       enabled: true
+      tls:
+        enabled: true
       relay:
         enabled: true
+        rollOutPods: true
         tls:
           server:
             enabled: true
