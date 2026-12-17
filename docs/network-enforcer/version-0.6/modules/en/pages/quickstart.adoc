@@ -2,7 +2,7 @@ include::partial$variables.adoc[]
 
 = {ne-name} Quick Start
 :description: Follow the steps to prepare a cluster, deploy with Helm, and observe network policy proposals and enforcement
-:revdate: 2026-12-14
+:revdate: 2026-12-15
 :page-revdate: {revdate}
 :page-aliases: installation/quickstart.adoc
 :doc-persona: ["kubewarden-operator"]
@@ -19,6 +19,13 @@ This guide walks you through the following steps:
 * Promoting those proposals into {workloadnetworkpolicy-cr} resources in {monitor-term} mode and observing {violation-term}s without blocking traffic.
 * Switching the policies to {protect-term} mode and seeing enforcement in action.
 * Marking a violation that you consider expected as xref:glossary.adoc#_acknowledged-violation[acknowledged].
+
+[NOTE]
+====
+This guide makes a new cluster.
+For an existing cluster, the provider configuration is different.
+See xref:howtos/existing-clusters.adoc[Preparing an existing cluster].
+====
 
 '''
 

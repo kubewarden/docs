@@ -2,7 +2,7 @@ include::partial$variables.adoc[]
 
 = Compatibility
 :description: Check which network providers and features work with your cluster by reviewing compatibility information
-:revdate: 2026-11-23
+:revdate: 2026-12-15
 :page-revdate: {revdate}
 :page-aliases: compatibility.adoc
 :doc-persona: ["kubewarden-operator"]
@@ -79,6 +79,16 @@ Set these values on the *Istio* Helm charts, not on the {ne-short-name} chart:
 * `istiod`: use `profile=ambient` and set `pilot.env.AMBIENT_ENABLE_DRY_RUN_AUTHORIZATION_POLICY=true` for monitor mode.
 
 For the equivalent `istioctl` command, see xref:quickstart.adoc#_option-1-istio-ambient[Install Istio ambient].
+
+[#_cilium-install-values]
+=== Cilium install values
+
+Set these values on the *Cilium* Helm chart, not on the {ne-short-name} chart:
+
+* `hubble.enabled=true` and `hubble.relay.enabled=true`. The controller reads flows from Hubble Relay.
+* `hubble.tls.enabled=true`, `hubble.relay.tls.server.enabled=true`, and `hubble.relay.tls.server.mtls=true`. Relay then accepts TLS connections on port `443` and checks the client certificate of the controller.
+
+For the commands on an existing cluster, see xref:howtos/existing-clusters.adoc#_cilium[Cilium].
 
 [#_provider-tls]
 === Provider TLS

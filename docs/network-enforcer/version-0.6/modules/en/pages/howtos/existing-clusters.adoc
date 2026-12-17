@@ -1,0 +1,240 @@
+include::partial$variables.adoc[]
+= Preparing an existing cluster for {ne-name}
+:revdate: 2026-12-15
+:page-revdate: {revdate}
+:description: Configure Istio ambient, Calico, or Cilium on an existing Kubernetes cluster before you install {ne-name}.
+:doc-persona: ["kubewarden-operator"]
+:doc-topic: ["operator-manual", "installation"]
+:doc-type: ["howto"]
+
+The xref:quickstart.adoc[quick start] makes a new cluster.
+It installs the {provider-term} with the configuration that {ne-name} needs.
+On an existing cluster, the provider is already installed.
+Its configuration can be different from the configuration that {ne-short-name} needs.
+
+This page tells you how to configure the provider before you install the {ne-short-name} chart.
+Do only the section for your provider.
+
+[#_istio-ambient]
+== Istio ambient
+
+{ne-short-name} reads the {ztunnel-term} access logs of {istio-ambient-term}.
+The default Istio configuration does not write these logs in the format that the agent reads.
+
+. Set the Istio values in xref:reference/compatibility.adoc#_istio-ambient-install-flags[Istio ambient install flags].
+. Make sure that ztunnel runs in the `istio-system` namespace.
+  The agent reads only the ztunnel logs of this namespace.
+. Add the label `istio.io/dataplane-mode=ambient` to each namespace that you want to observe:
++
+[source,bash]
+----
+kubectl label namespace <namespace> istio.io/dataplane-mode=ambient
+----
+
+[#_calico]
+== Calico
+
+{ne-short-name} reads flows from the {goldmane-term} API of {calico-term}.
+
+. Make sure that the Calico version is supported.
+  See the xref:reference/compatibility.adoc#_provider-matrix[provider matrix].
+. If you installed Calico with the `tigera-operator` Helm chart, turn on Goldmane:
++
+[source,bash]
+----
+helm upgrade <release-name> projectcalico/tigera-operator \
+  --namespace tigera-operator \
+  --version <calico-version> \
+  --reuse-values \
+  --set goldmane.enabled=true
+----
++
+Use the Calico version that runs in the cluster. If you do not set `--version`, Helm installs the latest chart.
+. Make sure that Calico created the Goldmane certificates and the Goldmane Deployment:
++
+[source,bash]
+----
+kubectl get secret goldmane-key-pair -n calico-system
+kubectl get configmap goldmane-ca-bundle -n calico-system
+kubectl rollout status deployment/goldmane -n calico-system
+----
+
+[#_cilium]
+== Cilium
+
+{ne-short-name} reads flows from the {hubble-relay-term} gRPC API of {cilium-term}.
+The controller connects to `hubble-relay.kube-system.svc:443` with mutual TLS.
+
+Set these values on the Cilium Helm chart:
+
+* `hubble.enabled=true`
+* `hubble.tls.enabled=true`
+* `hubble.relay.enabled=true`
+* `hubble.relay.tls.server.enabled=true`
+* `hubble.relay.tls.server.mtls=true`
+
+The default Cilium values do not turn on Hubble Relay.
+They also do not turn on TLS for the Relay server.
+Without TLS, the `hubble-relay` Service uses port `80`, and the controller cannot connect on port `443`.
+
+The default value of `hubble.tls.enabled` is `true`.
+An existing cluster can have the value `false`, and an upgrade keeps this value.
+With `false`, the Service uses port `443`, but Relay does not use TLS.
+
+With the default certificate values, Cilium creates the client certificate in the Secret `hubble-relay-client-certs` in `kube-system`.
+{ne-short-name} reads this Secret through the Kubernetes API.
+
+[NOTE]
+====
+The examples on this page use the automatic certificate generation of Cilium.
+If you manage the Hubble certificates yourself, Cilium does not create the Secret `hubble-relay-client-certs`.
+In this case, {ne-short-name} needs this Secret in `kube-system`, with the keys `ca.crt`, `tls.crt`, and `tls.key`.
+====
+
+Make sure that the Cilium version is supported.
+See the xref:reference/compatibility.adoc#_provider-matrix[provider matrix].
+Then do the procedure for the tool that installed Cilium.
+
+[#_cilium-helm]
+=== Cilium installed with Helm
+
+. Find the release name and the chart version of Cilium:
++
+[source,bash]
+----
+helm list -n kube-system
+----
+. Set the Hubble values:
++
+[source,bash]
+----
+helm upgrade <release-name> cilium/cilium \
+  --namespace kube-system \
+  --version <cilium-version> \
+  --reuse-values \
+  --set hubble.enabled=true \
+  --set hubble.tls.enabled=true \
+  --set hubble.relay.enabled=true \
+  --set hubble.relay.rollOutPods=true \
+  --set hubble.relay.tls.server.enabled=true \
+  --set hubble.relay.tls.server.mtls=true
+----
++
+Use the chart version that runs in the cluster. If you do not set `--version`, Helm installs the latest chart.
+. Wait until Hubble Relay is ready:
++
+[source,bash]
+----
+kubectl rollout status deployment/hubble-relay -n kube-system
+----
+
+[#_cilium-cli]
+=== Cilium installed with the Cilium CLI
+
+. Find the Cilium version that runs in the cluster:
++
+[source,bash]
+----
+cilium version
+----
+. Set the Hubble values:
++
+[source,bash]
+----
+cilium upgrade --version <cilium-version> \
+  --set hubble.enabled=true \
+  --set hubble.tls.enabled=true \
+  --set hubble.relay.enabled=true \
+  --set hubble.relay.rollOutPods=true \
+  --set hubble.relay.tls.server.enabled=true \
+  --set hubble.relay.tls.server.mtls=true
+----
++
+Use the version that runs in the cluster. If you do not set `--version`, the CLI installs its default Cilium version.
+. Wait until Cilium and Hubble Relay are ready:
++
+[source,bash]
+----
+cilium status --wait
+----
+
+[NOTE]
+====
+The command `cilium hubble enable` sets only `hubble.relay.enabled` and `hubble.ui.enabled`.
+It does not turn on TLS for the Relay server.
+====
+
+[#_cilium-rke2]
+=== Cilium on RKE2
+
+RKE2 installs Cilium with the `rke2-cilium` chart.
+This chart turns off Hubble by default.
+To change the chart values, use a `HelmChartConfig` resource.
+
+. On a server node, create the file `/var/lib/rancher/rke2/server/manifests/rke2-cilium-config.yaml`:
++
+[source,yaml]
+----
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: rke2-cilium
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    hubble:
+      enabled: true
+      tls:
+        enabled: true
+      relay:
+        enabled: true
+        rollOutPods: true
+        tls:
+          server:
+            enabled: true
+            mtls: true
+----
++
+If this file exists, add the `hubble` values to its `valuesContent`.
+RKE2 applies the files in this directory automatically.
+. Wait until Hubble Relay is ready:
++
+[source,bash]
+----
+kubectl rollout status deployment/hubble-relay -n kube-system
+----
+
+[#_cilium-check]
+=== Make sure that Hubble Relay is ready
+
+. Make sure that the `hubble-relay` Service uses port `443`:
++
+[source,bash]
+----
+kubectl get service hubble-relay -n kube-system
+----
++
+The `PORT(S)` column must show `443/TCP`.
+. Make sure that the client certificate exists:
++
+[source,bash]
+----
+kubectl get secret hubble-relay-client-certs -n kube-system
+----
+
+[#_install-the-chart]
+== Install the {ne-short-name} chart
+
+. Install cert-manager and `cert-manager-csi-driver`.
+  See xref:quickstart.adoc#_install-cert-manager-and-cert-manager-csi-driver[Install cert-manager and cert-manager-csi-driver].
+. Install the chart with `controller.provider.name` set to `istio`, `calico`, or `cilium`.
+  See xref:quickstart.adoc#_install-the-network-enforcer-chart[Install the {ne-short-name} chart].
+. Make sure that the controller pod is `Running`:
++
+[source,bash]
+----
+kubectl get pods -n network-enforcer
+----
++
+If the controller pod restarts, read its log.
+Then do the checks for your provider in xref:howtos/troubleshooting.adoc#_no-proposals[Troubleshooting].

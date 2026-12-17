@@ -2,7 +2,7 @@ include::partial$variables.adoc[]
 
 = Troubleshooting
 :description: Troubleshoot common failures by checking logs, verifying configurations, and confirming network and component statuses
-:revdate: 2026-11-23
+:revdate: 2026-12-15
 :page-revdate: {revdate}
 :page-aliases: troubleshooting.adoc
 :doc-persona: ["kubewarden-operator"]
@@ -155,8 +155,11 @@ kubectl get deploy -n calico-system -l k8s-app=goldmane
 
 . Hubble and Hubble Relay are enabled
   (`hubble.enabled=true`, `hubble.relay.enabled=true`).
-. Relay serves TLS (`hubble.relay.tls.server.enabled=true`). The client
-  certificate Secret `hubble-relay-client-certs` exists in `kube-system`.
+. Relay serves TLS (`hubble.tls.enabled=true`,
+  `hubble.relay.tls.server.enabled=true`, and
+  `hubble.relay.tls.server.mtls=true`). The `hubble-relay` Service uses port
+  `443`. The client certificate Secret `hubble-relay-client-certs` exists in
+  `kube-system`.
   Cilium creates it. The controller reads it through the Kubernetes API and
   verifies the Relay certificate against the server name
   `ui.hubble-relay.cilium.io`.
