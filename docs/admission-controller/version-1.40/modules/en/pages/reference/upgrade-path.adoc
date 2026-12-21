@@ -66,7 +66,7 @@ versions in a single upgrade is *not* supported.
 ====
 
 When the {admc-short-name} needs a migration, their documented steps
-can be found under xref:{build-type}-specific/howtos/migration/index.adoc[Migration guides].
+can be found under xref:{build-type}-specific/howtos/migration/migration.adoc[Migration guides].
 
 For example, for the migration from v1.36 to v1.37, see the 
 xref:1.37@admission-controller:en:reference/upgrade-path.adoc[v1.37 upgrade path]
@@ -89,7 +89,7 @@ include::latest@shared:en:partial$upg-path.adoc[]
 
 Before you upgrade to a specific version, read its migration guide. You
 can find them under
-xref:{build-type}-specific/howtos/migration/index.adoc[Migration guides].
+xref:{build-type}-specific/howtos/migration/migration.adoc[Migration guides].
 
 == Upgrade order
 
