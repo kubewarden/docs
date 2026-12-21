@@ -1,0 +1,577 @@
+include::partial$variables.adoc[]
+
+= Threat model
+:revdate: 2026-12-21
+:page-revdate: {revdate}
+:description: The threat model of {rte-name}: the trust boundaries, the attackers that it considers, and the controls that stop each threat.
+:doc-persona: ["kubewarden-all"]
+:doc-topic: ["security", "threat-model"]
+:doc-type: ["reference"]
+:keywords: ["{rte-name}", kubewarden, kubernetes, security, threat model, ebpf]
+
+This page gives the threat model of {rte-name}. It lists the attackers that
+the project considers, what each attacker can do, and the controls that stop
+each threat. Use it to make the threat model for your own cluster.
+
+Read xref:explanations/architecture.adoc[Architecture] first. This page
+uses the components and the trust boundaries that it describes.
+
+[#_scope]
+== Scope and assumptions
+
+The threat model uses these assumptions:
+
+* The Linux kernel, the container runtime, and the kubelet are trusted and
+  have all security patches.
+* The cluster follows the
+  https://kubernetes.io/docs/tasks/administer-cluster/securing-a-cluster/[Kubernetes
+  security recommendations].
+* A user or a workload with access to the Kubernetes API is trusted up to
+  the rights that RBAC gives it, and no further.
+* The operator installs signed artifacts of {rte-short-name}.
+
+{rte-short-name} does not defend a cluster against a user who does what RBAC
+permits. For example, a user who can delete the agent DaemonSet can stop
+the enforcement. This is the responsibility of the cluster operator. A path
+that lets an actor do more than RBAC permits is a vulnerability.
+
+[#_what_rte_protects]
+=== What {rte-short-name} protects
+
+{rte-short-name} limits each container to the executables in its
+{allow-list-term}. The check runs in the kernel, before the process starts.
+It compares the path of the executable with the allow-list. It does not
+check the content of the file, and it does not see what a running program
+does.
+
+{rte-short-name} is one layer. Container hardening, Pod Security Admission,
+and admission policies are the other layers. The
+xref:reference/known_limitations.adoc#_bypass_categories_left_to_other_layers[Known
+limitations] page lists the attacks that these other layers must stop.
+
+[#_assets_and_trust_boundaries]
+== Assets and trust boundaries
+
+[cols="1,3", options="header"]
+|===
+|Asset |Why it matters
+
+|The {agent-term}
+|It loads the eBPF program and the policies into the kernel on each node.
+It runs with `hostPID` and four Linux capabilities: `BPF`, `PERFMON`,
+`SYS_RESOURCE`, and `SYS_PTRACE`. It is not privileged.
+
+|The {controller-term}
+|It creates each {workloadpolicy-cr} from a promoted proposal and writes its
+status. It serves three admission webhooks.
+
+|The `WorkloadPolicy` and `WorkloadPolicyProposal` resources
+|They hold the allow-list and the mode of each workload.
+
+|The {policy-label-term} label
+|It binds a pod to its policy. A pod without the label runs without
+restriction.
+
+|The webhook configurations and the Validating Admission Policy
+|They protect the promotion, the deletion of a policy, and the binding
+label.
+
+|The violation records and the OpenTelemetry events
+|They tell you what an attacker tried to run.
+|===
+
+The components use these trust boundaries:
+
+* The controller and the agent talk through the Kubernetes API, and through
+  gRPC with mutual TLS (mTLS). With mTLS, the client and the server each
+  prove their identity with a certificate.
+* {cert-manager-term} issues every certificate from one certificate
+  authority. Each pod receives its certificate through the cert-manager CSI
+  driver. No certificate is in a Secret.
+* The admission webhooks fail closed. If the controller does not answer, the
+  API server rejects the request.
+* The agent receives container events from the container runtime through
+  xref:glossary.adoc#_nri[NRI]. It mounts the NRI socket read-only.
+
+Each component has the RBAC rights that its work needs:
+
+[cols="1,3", options="header"]
+|===
+|Component |RBAC rights
+
+|Agent
+|Read namespaces and `WorkloadPolicy` resources. Create and update
+`WorkloadPolicyProposal` resources, in all namespaces.
+
+|Controller
+|Read pods and the workload resources. Create, update, and delete
+`WorkloadPolicy` and `WorkloadPolicyProposal` resources, and the status of
+`WorkloadPolicy`.
+
+|Debugger
+|Read pods.
+|===
+
+No component of {rte-short-name} writes a pod.
+
+[#_threats]
+== Threats by attacker profile
+
+Each attacker profile has a different level of access. Each threat has a
+scenario and a mitigation.
+
+[#_workload_attacker]
+=== Attacker in a workload container
+
+This attacker runs code in a container, for example through a vulnerable
+application or a compromised image. The attacker has no extra Kubernetes
+rights, no extra Linux capabilities, and no access to the host namespaces.
+
+[#_threat_1]
+==== Threat 1 - Attacker runs a tool that is not in the allow-list
+
+[#_threat_1_scenario]
+===== Scenario
+
+The attacker downloads a tool, or runs a shell or a package manager that is
+in the image.
+
+[#_threat_1_mitigation]
+===== Mitigation
+
+Put the policy of the workload in `protect` mode. The kernel refuses to
+start each executable that is not in the allow-list. The process never
+runs. {rte-short-name} records a {violation-term}.
+
+This mitigation works only for a pod that carries the
+{policy-label-term} label, and only for the containers that the policy
+names.
+
+[#_threat_2]
+==== Threat 2 - Attacker uses an allowed interpreter
+
+[#_threat_2_scenario]
+===== Scenario
+
+The allow-list contains an interpreter or a shell, for example `python` or
+`sh`. The attacker gives the interpreter a script. {rte-short-name} sees
+that the interpreter started. It does not see the script.
+
+[#_threat_2_mitigation]
+===== Mitigation
+
+Put only the binaries of your application in the allow-list. Remove each
+interpreter, shell, and loader that the workload does not need. Review each
+proposal before you promote it.
+
+A script that starts with a shebang line, for example `#!/bin/bash`, does
+not need its interpreter in the allow-list. When a process runs the script,
+{rte-short-name} checks the path of the script, not the path of the
+interpreter. For example, put `/bin/entry.sh` in the allow-list, and keep
+`/bin/bash` out of it. The container can then run `/bin/entry.sh`, but it
+cannot start `/bin/bash` directly.
+
+Each executable that the script starts is a new process, and it must be in
+the allow-list. Keep the script read-only, so that an attacker cannot change
+it. Refer to xref:#_threat_3[Threat 3].
+
+[#_threat_3]
+==== Threat 3 - Attacker replaces the file behind an allowed path
+
+[#_threat_3_scenario]
+===== Scenario
+
+The attacker writes a new file at a path that the allow-list contains. The
+path stays the same, but the content is different. For example, the root
+file system of the container is writable, or the file is on a volume.
+
+[#_threat_3_mitigation]
+===== Mitigation
+
+* Set `readOnlyRootFilesystem: true` in the security context of each
+  container.
+* If possible, mount each `hostPath` and each shared volume read-only.
+* Do not put a path on a writable volume in the allow-list.
+
+{rte-short-name} does not check the content of a file. Refer to
+xref:reference/known_limitations.adoc#_bypass_categories_left_to_other_layers[Known
+limitations].
+
+[#_threat_4]
+==== Threat 4 - Attacker floods the node with process starts
+
+[#_threat_4_scenario]
+===== Scenario
+
+The attacker starts many processes that the policy does not allow. The
+ring buffers that carry the events from the kernel to the agent fill up.
+Some {violation-record-term}s are lost.
+
+[#_threat_4_mitigation]
+===== Mitigation
+
+The kernel checks each process start before the event is sent. A lost event
+does not change the decision. In `protect` mode, the kernel still refuses
+each process.
+
+The controller removes duplicate records, and each policy status keeps the
+100 most recent records. As a result, a loud workload does not fill the
+status. To retain events beyond this limit, send them to an
+{opentelemetry-collector-term}. This retains only events that reach the
+agent. It cannot recover events that the ring buffer drops. Refer to
+xref:howtos/telemetry.adoc[Export telemetry to an OpenTelemetry collector].
+
+[#_learning_attacker]
+=== Attacker who controls a workload during learning
+
+This attacker controls a workload while {rte-short-name} learns its
+allow-list. The attacker has the same access as the attacker in a workload
+container.
+
+[#_threat_5]
+==== Threat 5 - Attacker adds tools to the proposal
+
+[#_threat_5_scenario]
+===== Scenario
+
+The attacker runs a shell or another tool while the workload is in the
+{learn-phase-term} phase. The agent adds the path of each tool to the
+{workloadpolicyproposal-cr}. If you promote the proposal, the policy allows
+the tools of the attacker.
+
+[#_threat_5_mitigation]
+===== Mitigation
+
+* Read each proposal before you promote it. Remove each path that the
+  workload does not need.
+* Learn the policy in a cluster that you trust, for example a test cluster.
+  Then apply the policy to production.
+* Use `wpgen` to make a draft policy from the container images, without a
+  running workload. Refer to xref:howtos/wpgen/index.adoc[Draft policies
+  from images].
+* Limit learning to the namespaces that you onboard. Refer to
+  xref:howtos/learning_mode_configuration.adoc[Learning mode
+  configuration].
+
+[#_api_attacker]
+=== Attacker with access to the Kubernetes API
+
+This attacker has credentials for the Kubernetes API. RBAC sets what the
+attacker can do.
+
+[#_threat_6]
+==== Threat 6 - Attacker starts a pod without a policy
+
+[#_threat_6_scenario]
+===== Scenario
+
+The attacker can create pods. The attacker creates a pod without the
+{policy-label-term} label. The pod runs without restriction.
+
+[#_threat_6_mitigation]
+===== Mitigation
+
+Use an admission policy that rejects a pod without the label, in the
+namespaces that must be protected. With {admc-name}, use the
+https://github.com/kubewarden/policies/tree/main/policies/runtime-enforcer-policy[runtime-enforcer
+policy] with `requireProtection: true`. This policy also rejects a workload
+whose label names a `WorkloadPolicy` that does not exist.
+
+[#_threat_7]
+==== Threat 7 - Attacker changes the policy of a running pod
+
+[#_threat_7_scenario]
+===== Scenario
+
+The attacker can update pods. The attacker removes the policy label from a
+running pod, or points the label to a weaker policy.
+
+[#_threat_7_mitigation]
+===== Mitigation
+
+The chart installs a
+xref:glossary.adoc#_validating-admission-policy[Validating Admission
+Policy]. It rejects each change to the label on a running pod. Keep this
+policy and its binding in the cluster.
+
+[#_threat_8]
+==== Threat 8 - Attacker weakens a WorkloadPolicy
+
+[#_threat_8_scenario]
+===== Scenario
+
+The attacker can update `WorkloadPolicy` resources in a namespace. The
+attacker adds paths to the allow-list, sets `spec.mode` to `monitor`, or
+sets `foreignRoot` to `Allow`.
+
+[#_threat_8_mitigation]
+===== Mitigation
+
+* Give the right to change `WorkloadPolicy` resources only to the users who
+  own the security of the namespace.
+* Keep each policy in a Git repository. Review each change before you apply
+  it.
+* Make sure that the mode of each policy is `protect`. Use
+  `kubectl runtime-enforcer policy show protection -A`.
+
+[#_threat_9]
+==== Threat 9 - Attacker promotes a proposal
+
+[#_threat_9_scenario]
+===== Scenario
+
+The attacker can update `WorkloadPolicyProposal` resources. The attacker
+adds paths to a proposal and then adds the {promote-label-term} label. The
+controller creates a policy with those paths.
+
+[#_threat_9_mitigation]
+===== Mitigation
+
+Give the right to change `WorkloadPolicyProposal` resources only to the
+users who promote policies. Review each proposal before you add the
+{promote-label-term} label, especially with the value `protect`.
+
+[#_threat_10]
+==== Threat 10 - Attacker stops the agent on a node
+
+[#_threat_10_scenario]
+===== Scenario
+
+The attacker removes the agent from one or more nodes. For example, the
+attacker deletes the DaemonSet, changes its node selector, or adds a taint
+to a node that the agent does not tolerate. The container runtime does not
+call an agent that is not connected. As a result, a pod that starts on such
+a node runs without a policy.
+
+[#_threat_10_mitigation]
+===== Mitigation
+
+* Give the rights on the namespace of {rte-short-name} and on the nodes
+  only to the cluster operators.
+* Add the `required-plugins.noderesource.dev` annotation to each workload
+  that must never run without the agent. The container runtime then refuses
+  to start the pod. Refer to
+  xref:howtos/production-deployments.adoc#_require_the_agent_before_a_workload_starts[Require
+  the agent before a workload starts].
+* Use an admission controller or a Validating Admission Policy to make sure
+  that each pod carries this annotation. The annotation value must contain
+  `runtime-enforcer-agent`.
+* Make sure that the agent tolerates the taints of each node that runs
+  workloads. Refer to
+  xref:howtos/production-deployments.adoc#_tolerate_tainted_nodes[Tolerate
+  tainted nodes].
+
+[#_threat_11]
+==== Threat 11 - Attacker turns on fail-open
+
+[#_threat_11_scenario]
+===== Scenario
+
+The attacker can change the Helm release of {rte-short-name}. The attacker
+sets `agent.nriFailopen=true`. A pod that names a missing policy then starts
+without a policy.
+
+[#_threat_11_mitigation]
+===== Mitigation
+
+Keep the default value, `false`. Give the rights on the Helm release and on
+the namespace of {rte-short-name} only to the cluster operators. Refer to
+{fail-open-term}.
+
+[#_threat_12]
+==== Threat 12 - Attacker deletes the webhooks or the Validating Admission Policy
+
+[#_threat_12_scenario]
+===== Scenario
+
+The attacker can delete cluster-wide admission resources. The attacker
+deletes the webhook configurations or the Validating Admission Policy of
+{rte-short-name}. Then the attacker deletes a policy that pods still use,
+or changes the label of a running pod.
+
+[#_threat_12_mitigation]
+===== Mitigation
+
+Give the rights on `ValidatingWebhookConfiguration`,
+`MutatingWebhookConfiguration`, `ValidatingAdmissionPolicy`, and
+`ValidatingAdmissionPolicyBinding` resources only to the cluster operators.
+
+[#_threat_13]
+==== Threat 13 - Attacker reads the policies
+
+[#_threat_13_scenario]
+===== Scenario
+
+The attacker can read `WorkloadPolicy` resources. The attacker learns which
+executables each container can run. The attacker uses this information to
+select an attack that the policy permits, for example an allowed
+interpreter.
+
+[#_threat_13_mitigation]
+===== Mitigation
+
+Give the right to read `WorkloadPolicy` and `WorkloadPolicyProposal`
+resources only to the users who need it. Keep the allow-lists short, so
+that they give little help to an attacker.
+
+[#_host_attacker]
+=== Attacker with privileges on the node
+
+This attacker has more than the default rights of a container. For
+example, the container has extra Linux capabilities, or the attacker
+escaped from the container.
+
+[#_threat_14]
+==== Threat 14 - Attacker uses a privileged container
+
+[#_threat_14_scenario]
+===== Scenario
+
+The container has a capability such as `CAP_SYS_ADMIN`, `CAP_BPF`,
+`CAP_SYS_MODULE`, or `CAP_SYS_PTRACE`. The attacker uses it to mount a file
+over an allowed path, run a file from the host, or turn off the eBPF
+program.
+
+[#_threat_14_mitigation]
+===== Mitigation
+
+* Drop each capability that the workload does not need.
+* If the workload does not need `privileged: true`, `hostPID`, or `hostPath` volumes,
+  do not use them.
+* Keep `foreignRoot` at `Deny` for each container that does not need to run
+  files from the host. Refer to
+  xref:howtos/learning_mode_configuration.adoc#_foreign_root_executions[Foreign
+  root executions].
+
+Pod Security Admission and {admc-short-name} can enforce these rules. The
+{admc-short-name} recommended policies reject privileged containers, host
+namespaces, `hostPath` volumes, and extra capabilities. Refer to
+xref:latest@admission-controller:en:howtos/security-hardening/security-hardening.adoc[Security
+hardening]. For the limits of {rte-short-name} against privileged
+containers, refer to
+xref:reference/known_limitations.adoc#_privileged-containers-can-run-code-outside-their-allow-list[Known
+limitations].
+
+[#_threat_15]
+==== Threat 15 - Attacker has root access on the node
+
+[#_threat_15_scenario]
+===== Scenario
+
+The attacker has root access on a node, for example through SSH or a
+container escape.
+
+[#_threat_15_mitigation]
+===== Mitigation
+
+None. An attacker with root access on a node can stop the agent, remove the
+eBPF program, and change the events that the node sends. No data from such
+a node can be trusted.
+
+The attacker can also read the service account token of the agent. With
+this token, the attacker can read every `WorkloadPolicy` and write
+`WorkloadPolicyProposal` resources in every namespace. The token cannot
+create a `WorkloadPolicy` directly, but it can add the {promote-label-term}
+label to a proposal in any namespace. The controller then creates the
+policy. Refer to xref:#_threat_9[Threat 9].
+
+[#_network_attacker]
+=== Network attacker
+
+This attacker can read or change traffic on the network of the cluster.
+
+[#_threat_16]
+==== Threat 16 - Attacker reads or changes the traffic between components
+
+[#_threat_16_scenario]
+===== Scenario
+
+The attacker reads or changes the gRPC traffic between the controller and
+the agent, or the traffic from the API server to the webhooks.
+
+[#_threat_16_mitigation]
+===== Mitigation
+
+All this traffic uses TLS. The gRPC traffic uses mTLS. The agent accepts
+only a client certificate from the certificate authority of
+{rte-short-name}. The controller makes sure that the certificate of the
+agent names the agent pod.
+
+Give the right to create pods in the namespace of {rte-short-name} only to
+the cluster operators. A pod in this namespace can request a certificate
+from the same certificate authority.
+
+[#_threat_17]
+==== Threat 17 - Attacker reads the telemetry
+
+[#_threat_17_scenario]
+===== Scenario
+
+{rte-short-name} sends the violation events to an OpenTelemetry collector
+over plain HTTP. The attacker reads the events and learns what
+{rte-short-name} blocked.
+
+[#_threat_17_mitigation]
+===== Mitigation
+
+Use an `https://` endpoint for the collector. If the collector supports
+mutual TLS, use it. Refer to
+xref:howtos/telemetry.adoc#_use_a_private_ca[Use TLS with a private
+certificate authority] and
+xref:howtos/telemetry.adoc#_use_mutual_tls[Use mutual TLS].
+
+[#_supply_chain_attacker]
+=== Supply chain attacker
+
+This attacker changes the artifacts of {rte-short-name} before you install
+them.
+
+[#_threat_18]
+==== Threat 18 - Attacker replaces an image or the Helm chart
+
+[#_threat_18_scenario]
+===== Scenario
+
+The attacker replaces an image, the Helm chart, or the kubectl plugin with
+a malicious version. The malicious agent runs with the capabilities of the
+agent on every node.
+
+[#_threat_18_mitigation]
+===== Mitigation
+
+The project signs each image, each SBOM, the provenance of each image, and
+the Helm chart. Make sure that each signature is valid before you install
+{rte-short-name}. Refer to
+xref:tutorials/verifying-runtime-enforcer.adoc[Verifying {rte-short-name}].
+
+Install the images by digest, not by tag. If you use a private registry,
+copy only the artifacts that you verified.
+
+Use {admc-short-name} to make sure that the cluster runs only signed images.
+The
+https://github.com/kubewarden/policies/tree/main/policies/verify-image-signatures[verify-image-signatures
+policy] rejects a pod whose images do not have a valid signature. The
+{admc-short-name} audit scanner also checks the resources that are already in
+the cluster against this policy. Refer to
+xref:latest@admission-controller:en:explanations/audit-scanner/audit-scanner.adoc[Audit
+scanner].
+
+[#_out_of_scope]
+== Out of scope
+
+The project does not treat these cases as vulnerabilities of
+{rte-short-name}:
+
+* An actor does an action that its RBAC rights permit.
+* An attacker has root access on a node, or controls the kernel or the
+  container runtime.
+* An allow-list permits an executable that it must not permit. The content
+  of a policy is the responsibility of the user.
+* An attack uses a category that the
+  xref:reference/known_limitations.adoc[Known limitations] page lists.
+
+[#_report_a_vulnerability]
+== Report a vulnerability
+
+If you find a threat that this page does not describe, report it in
+private. Refer to xref:disclosure.adoc[Security disclosure].
