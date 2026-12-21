@@ -4,6 +4,7 @@
 // docs-common) prepends an attribute line to every included file. In
 // a list, that line would become part of the list item text.
 // tag::nav[]
+*** xref:community-specific/howtos/migration/from-139-to-140.adoc[]
 *** Migrations to v1.37
 **** xref:community-specific/howtos/migration/app136-to-app137-migration.adoc[]
 **** xref:community-specific/howtos/migration/fleet-migration-1.37.adoc[]

@@ -1,0 +1,102 @@
+include::partial$variables.adoc[]
+
+= v1.39 to v1.40
+:page-languages: [en, de, es, fr, ja, pt, zh]
+:revdate: 2026-12-21
+:page-revdate: {revdate}
+:description: Migrate {admc-name} from v1.39 to v1.40. Review the breaking changes for namespaced policy host capabilities and for http:// and https:// policy URLs.
+:doc-persona: ["kubewarden-operator"]
+:doc-topic: ["migration", "upgrade"]
+:doc-type: ["howto"]
+:keywords: ["{admc-name}", "kubewarden", "migration", "upgrade", "policyserver", "namespacedPoliciesCapabilities", "kwctl", "policy-server", "enable-http-policies"]
+:sidebar_label: From v1.39 to v1.40
+:sidebar_position: 12
+:current-version: {page-origin-branch}
+
+This guide shows the breaking changes in {admc-name} v1.40, and how to
+migrate from v1.39.
+
+[WARNING]
+====
+You cannot skip a version, as the
+xref:reference/upgrade-path.adoc[upgrade path documentation] describes. You
+must migrate from {admc-short-name} v1.39 to v1.40.
+====
+
+[#_empty_namespaced_policies_capabilities_denies_all]
+== An empty PolicyServer `spec.namespacedPoliciesCapabilities` denies all
+
+In v1.39, `policyServer.namespacedPoliciesCapabilities: []` rendered no field
+on the default PolicyServer. The PolicyServer allowed all host capabilities to
+namespaced policies. The same happened when a Go client sent an empty
+`spec.namespacedPoliciesCapabilities`.
+
+In v1.40, `[]` denies all host capabilities to namespaced policies. `null`
+allows all of them, as before. `+["*"]+` also allows all of them.
+
+Why: `[]` must deny all, as the CRD documentation says. The old behavior gave
+namespaced policies more access than the configuration allowed.
+
+How to migrate: if you set `[]` and your namespaced policies need host
+capabilities, list the capabilities, or set `+["*"]+`. On the command line,
+set an empty list with
+`--set-json 'policyServer.namespacedPoliciesCapabilities=[]'`.
+
+For more information, refer to
+xref:howtos/policy-servers/06-namespaced-policies-capabilities.adoc#_configuring_default_policyserver_via_helm[Configuring default PolicyServer via Helm].
+
+[#_http_policy_urls_need_enable_http_policies]
+== `http://` and `https://` policy URLs need `--enable-http-policies`
+
+In v1.39, kwctl and policy-server pulled policies from `http://` and
+`https://` URLs. In v1.40, they reject these URLs by default. The deprecated
+flag `--enable-http-policies` gives the earlier behavior. A future release
+removes the flag and the support. `registry://`, `file://`, and
+xref:reference/sources_yaml.adoc[`insecure_sources`] do not change.
+
+Why: the store keys these policies by the URL path only. Two URLs that differ
+only in the query (`policy.wasm?v=1`, `policy.wasm?v=2`) share one store
+entry. Thus, one policy can load the module of another.
+
+How to migrate: move the policies to an OCI registry:
+
+[source,console]
+----
+kwctl --enable-http-policies pull https://example.com/policy.wasm
+kwctl --enable-http-policies push https://example.com/policy.wasm \
+  registry://registry.example.com/policies/my-policy:v1.0.0
+----
+
+[#_kwctl]
+=== kwctl
+
+Without the flag, `pull`, `run`, `bench`, `scaffold manifest`, `inspect`,
+`push`, `save`, and `rm` fail for an `http(s)://` URI. `kwctl policies` hides
+the store entries from these URLs, and shows a warning. To keep the earlier
+behavior, add the global flag, for example
+`kwctl --enable-http-policies pull <uri>`. For the airgap scripts
+`kubewarden-save-policies.sh` and `kubewarden-load-policies.sh`, pass
+`--enable-http-policies` to both scripts.
+
+[#_policy_server]
+=== policy-server
+
+Without the flag, policy-server does not start when a policy `module` is an
+`http(s)://` URL. To keep the earlier behavior, set the variable on the
+PolicyServer. For the default PolicyServer of the Helm chart, use
+`policyServer.env`, and keep its default entries:
+
+[source,yaml]
+----
+spec:
+  env:
+    - name: KUBEWARDEN_ENABLE_HTTP_POLICIES
+      value: "true"
+----
+
+[#_controller]
+=== controller
+
+The controller accepts policies with an `http(s)://` module, but it returns a
+warning when you create or update them. For example, `kubectl apply` prints
+the warning.
