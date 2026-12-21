@@ -80,7 +80,7 @@ include::partial$variables.adoc[]
 *** xref:howtos/argocd-installation.adoc[]
 *** xref:howtos/Rancher-Fleet.adoc[Rancher Fleet]
 include::partial${build-type}-specific/nav-howtos-kubestellar.adoc[tag=nav]
-** Migrations
+** xref:{build-type}-specific/howtos/migration/migration.adoc[Migrations]
 include::partial${build-type}-specific/nav-migrations.adoc[tag=nav]
 ** xref:howtos/production-deployments.adoc[Production deployments]
 ** xref:howtos/deploy-at-scale.adoc[Deployment at scale]

@@ -1,7 +1,7 @@
 include::partial$variables.adoc[]
 = Upgrade path
 :page-languages: [en, de, es, fr, ja, pt, zh]
-:revdate: 2026-11-06
+:revdate: 2026-12-21
 :page-revdate: {revdate}
 :description: Upgrade your {admc-name} stack using supported versioning strategies and compatibility rules among its components.
 :doc-persona: ["kubewarden-operator"]
@@ -65,11 +65,12 @@ versions in a single upgrade is *not* supported.
 [NOTE]
 ====
 
-The {admc-short-name} went over a migration, from v1.36 inclusive (3 Helm charts: `kubewarden-crds`,
-`kubewarden-controller`, `kubewarden-defaults`) to v1.37 onwards (1 Helm chart: `admission-controller`).
+When the {admc-short-name} needs a migration, their documented steps
+can be found under xref:{build-type}-specific/howtos/migration/migration.adoc[Migration guides].
 
-Please see the
-xref:/{build-type}-specific/howtos/migration/app136-to-app137-migration.adoc[migration how-to].
+For example, for the migration from v1.36 to v1.37, see the 
+xref:1.37@admission-controller:en:reference/upgrade-path.adoc[v1.37 upgrade path]
+in the v1.37 versioned docs.
 
 ====
 
@@ -86,63 +87,9 @@ include::latest@shared:en:partial$upg-path.adoc[]
 
 == Breaking and important changes between versions
 
-This section records breaking changes and other important changes that
-you must review before you upgrade to a specific version.
-
-[#_v1_38_to_v1_39]
-=== v1.38 to v1.39
-
-* The controller creates its certificates and its two webhook configurations.
-  The Helm chart no longer contains them. For more information, refer to
-  xref:explanations/certificates.adoc[].
-
-* The chart has a pre-upgrade hook. The hook is a `Job` that runs the
-  controller with `--mode=pre-upgrade` before Helm changes the release. It
-  adds `helm.sh/resource-policy: keep` and `Prune=false` in
-  `argocd.argoproj.io/sync-options` to these objects:
-  ** The secrets `kubewarden-ca`, `kubewarden-webhook-server-cert`, and
-     `kubewarden-audit-scanner-client-cert`.
-  ** The webhook configurations
-     `kubewarden-controller-validating-webhook-configuration` and
-     `kubewarden-controller-mutating-webhook-configuration`.
-
-+
-Helm does not delete these objects, and Argo CD does not prune them. After
-the upgrade, the controller uses the same root CA.
-
-* If you use Argo CD, refer to
-  xref:howtos/argocd-installation.adoc#_upgrade_argo_cd[Upgrade from an earlier version with Argo CD].
-
-[CAUTION]
-====
-Do not use `helm upgrade --no-hooks` for the upgrade to v1.39. This option
-skips the pre-upgrade hook. Then Helm deletes the secrets and the webhook
-configurations of the controller. The upgrade starts a new controller pod, and
-its init container creates them again with a new root CA. Until the old
-controller pods stop, you cannot create or change policies and `PolicyServer`
-resources. In a test with one replica, this took about 15 seconds.
-The policies with `failurePolicy: Fail` reject requests for about one minute.
-If a webhook configuration of the controller is still missing after the
-upgrade, refer to
-xref:howtos/certificate-recovery.adoc#_deleted_webhook_configuration[A deleted webhook configuration of the controller].
-====
-
-=== v1.37 to v1.38
-
-* Namespaced policies (`AdmissionPolicy` and `AdmissionPolicyGroup`) can
-  target only the resources that are part of an allow list. The Helm
-  value `namespacedPoliciesAllowedResources` sets this list. After the
-  upgrade, a policy that targets a resource that is not in the default
-  allow list gets the `rejected` status. The controller also removes the
-  webhook of this policy. See
-  xref:/howtos/security-hardening/security-hardening.adoc#_namespaced_policy_allowed_resources[Namespaced
-  policy allowed resources].
-
-* The `policy-server` applies a default memory limit of 256 MiB to the linear
-  memory of each policy. If a policy needs more memory, increase the limit the
-  `KUBEWARDEN_POLICY_MEMORY_LIMIT` environment variable. See
-  xref:/reference/policy-evaluation-timeout.adoc#_policy_memory_limit[Policy
-  memory limit].
+Before you upgrade to a specific version, read its migration guide. You
+can find them under
+xref:{build-type}-specific/howtos/migration/migration.adoc[Migration guides].
 
 == Upgrade order
 
