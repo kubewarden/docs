@@ -54,7 +54,7 @@ flag `--enable-http-policies` gives the earlier behavior. A future release
 removes the flag and the support. `registry://`, `file://`, and
 xref:reference/sources_yaml.adoc[`insecure_sources`] do not change.
 
-Why: the store keys these policies by the URL path only. Two URLs that differ
+Why: the store indexes these policies by the URL path only. Two URLs that differ
 only in the query (`policy.wasm?v=1`, `policy.wasm?v=2`) share one store
 entry. Thus, one policy can load the module of another.
 
