@@ -12,7 +12,7 @@ include::partial$variables.adoc[]
 :sidebar_position: 10
 :current-version: {page-origin-branch}
 
-= {admc-community-name} 1.36 to 1.37
+= v1.36 to v1.37
 
 Starting from Kubewarden 1.37, a single helm chart is used to manage
 the stack.
