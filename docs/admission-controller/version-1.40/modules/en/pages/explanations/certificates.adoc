@@ -1,7 +1,7 @@
 include::partial$variables.adoc[]
 = Certificate rotation
 :page-languages: [en, de, es, fr, ja, pt, zh]
-:revdate: 2026-11-06
+:revdate: 2026-12-21
 :page-revdate: {revdate}
 :description: Learn which certificates the {admc-name} uses, how the controller creates and rotates them, and how the components load a new certificate.
 :doc-persona: ["kubewarden-operator"]
@@ -229,7 +229,7 @@ the two webhook configurations of the controller. Since v1.39, the init
 container of the controller creates them. The chart has a pre-upgrade hook
 that protects these objects during the upgrade to v1.39. For the upgrade steps
 and the risk of `helm upgrade --no-hooks`, refer to
-xref:reference/upgrade-path.adoc#_v1_38_to_v1_39[v1.38 to v1.39].
+xref:1.39@admission-controller:en:reference/upgrade-path.adoc#_v1_38_to_v1_39[v1.38 to v1.39].
 
 [#_uninstall]
 == Uninstall
