@@ -1,0 +1,650 @@
+include::partial$variables.adoc[]
+
+= Threat model
+:revdate: 2026-12-22
+:page-revdate: {revdate}
+:description: The threat model of {sboms-name}: the trust boundaries, the attackers that it considers, and the controls that stop each threat.
+:doc-persona: ["kubewarden-all"]
+:doc-topic: ["security", "threat-model"]
+:doc-type: ["reference"]
+:keywords: ["{sboms-name}", kubewarden, kubernetes, security, threat model, sbom, vulnerability scanning]
+
+This page gives the threat model of {sboms-name}. It lists the
+attackers that the project considers, what each attacker can do, and the
+controls that stop each threat. Use it to make the threat model for your own
+cluster.
+
+Read xref:explanations/architecture.adoc[Architecture] first. This page uses
+the components and the trust boundaries that it describes.
+
+[#_scope]
+== Scope and assumptions
+
+The threat model uses these assumptions:
+
+* The Linux kernel, the container runtime, and the kubelet are trusted and
+  have all security patches.
+* The cluster follows the
+  https://kubernetes.io/docs/tasks/administer-cluster/securing-a-cluster/[Kubernetes
+  security recommendations].
+* A user or a workload with access to the Kubernetes API is trusted up to the
+  rights that RBAC gives it, and no further.
+* cert-manager, xref:glossary.adoc#_nats[NATS], and PostgreSQL (either
+  {cloudnativepg-term} or an external instance) are trusted and have all
+  security patches.
+* The operator installs signed artifacts of {sboms-short-name}.
+
+{sboms-short-name} does not defend a cluster against a user who does what RBAC
+permits. For example, a user who can delete a {registry-cr} can delete its scan
+results. This is the responsibility of the cluster operator. A path that lets
+an actor do more than RBAC permits is a vulnerability.
+
+[#_what_sboms_does]
+=== What {sboms-short-name} does
+
+{sboms-short-name} creates a {sbom-term} for each container image and each
+node. It matches each SBOM against a {vulnerability-database-term} and against
+{vex-term} statements with {trivy-term}. It stores the results as Kubernetes
+resources.
+
+{sboms-short-name} is a visibility layer. It does not block a pod from
+starting, and it does not stop a running process. Other layers enforce policy
+from its reports, for example {admc-name}. The accuracy of a report depends on
+Trivy, on the vulnerability database, and on the VEX feeds that you enable.
+
+[#_assets_and_trust_boundaries]
+== Assets and trust boundaries
+
+[cols="1,3", options="header"]
+|===
+|Asset |Why it matters
+
+|The xref:glossary.adoc#_controller[controller]
+|It reconciles the configuration custom resources, schedules scans, and serves
+the admission webhooks. It is the only component that writes managed
+`Registry` resources and {workloadscanreport-cr} resources. It runs as
+non-root, drops all Linux capabilities, and cannot read Secrets.
+
+|The xref:glossary.adoc#_worker[registry worker]
+|It catalogs registries, builds SBOMs, and scans SBOMs with Trivy. It is the
+only component that reads Secrets and ConfigMaps across namespaces, to get
+registry credentials and CA bundles. It runs as non-root and drops all Linux
+capabilities.
+
+|The node worker
+|It runs as a DaemonSet on each node and scans the host file system. It mounts
+the host root file system read-only at `/host`, runs as root (UID `0`), and
+holds one Linux capability, `DAC_READ_SEARCH`. It uses its own ServiceAccount
+and cannot read Secrets through the Kubernetes API.
+
+|The xref:glossary.adoc#_storage-component[storage API server]
+|It serves the `storage.sbomscanner.kubewarden.io` aggregated API from
+PostgreSQL. It delegates authentication and authorization to the Kubernetes
+API server. Its admission plugin lets only the controller write managed
+`WorkloadScanReport` resources.
+
+|NATS
+|It holds scan messages in JetStream and fans out watch events between storage
+replicas. It requires mutual TLS (mTLS) from every client.
+
+|PostgreSQL
+|It stores every {image-cr}, {sbom-cr}, {vulnerabilityreport-cr},
+`WorkloadScanReport`, {nodesbom-cr}, and {nodevulnerabilityreport-cr}.
+
+|The {mcp-server-term} (optional)
+|It is off by default. When enabled, it serves cluster-wide read tools and
+write tools over HTTPS with Basic Auth.
+
+|The configuration resources and webhooks
+|The `Registry`, {scanjob-cr}, {vexhub-cr}, {workloadscanconfiguration-cr},
+{nodescanconfiguration-cr}, and {nodescanjob-cr} resources control what
+{sboms-short-name} scans and which vulnerabilities it suppresses. The webhooks
+protect managed resources and scan snapshots.
+
+|The Secrets in the {sboms-short-name} namespace
+|They hold the NATS certificate authority (CA), the NATS client certificates,
+the PostgreSQL credentials, the MCP Basic Auth credentials, and optional
+OpenTelemetry client certificates.
+|===
+
+The components use these trust boundaries:
+
+* NATS requires mTLS. cert-manager issues a NATS CA and client certificates,
+  and stores them as Secrets in the {sboms-short-name} namespace. NATS accepts
+  any client certificate from that CA and does not enforce per-subject access
+  control. The registry worker, the node worker, and the storage API server
+  share one client certificate Secret.
+* The admission webhooks, the storage API server, and the MCP server serve
+  HTTPS with certificates from cert-manager. The Kubernetes API server trusts
+  the webhooks and the storage API server through an injected CA.
+* The storage API server connects to PostgreSQL with TLS 1.2 or higher and
+  requires a valid server certificate against the configured CA. It ignores
+  any `sslmode` parameter in the database URI and has no plain-text fallback.
+* The admission webhooks fail closed (`failurePolicy: Fail`). If the controller
+  does not answer, the API server rejects changes to {sboms-short-name} custom
+  resources.
+* Only the controller ServiceAccount can create, update, or delete a managed
+  `Registry`, or set the `sbomscanner.kubewarden.io/registry` snapshot
+  annotation on a `ScanJob`. Validating webhooks enforce this rule.
+* Only the controller ServiceAccount can write a managed `WorkloadScanReport`.
+  The Kubernetes garbage collector can delete it. A storage admission plugin
+  enforces this rule.
+* {cel-term} tag-filter expressions run with all default macros removed and a
+  cost limit of `100` at compile time and at run time.
+
+Each component has the RBAC rights that its work needs:
+
+[cols="1,3", options="header"]
+|===
+|Component |RBAC rights
+
+|Controller
+|Read namespaces, nodes, pods, ReplicaSets, and Jobs. Read
+`WorkloadScanConfiguration`, `VulnerabilityReport`, and `Image` resources.
+Patch `Image` resources. Delete `NodeSBOM` resources. Create, update, and
+delete `Registry`, `ScanJob`, `NodeScanJob`, and `WorkloadScanReport`
+resources. Update `NodeScanConfiguration` and job statuses. Cannot read
+Secrets.
+
+|Registry worker
+|Read `Registry` and `VEXHub` resources. Read and update `ScanJob` resources
+and their status. Create, update, and delete `Image`, `SBOM`, and
+`VulnerabilityReport` resources. Run `get` (not `list` or `watch`) on Secrets
+and ConfigMaps in all namespaces.
+
+|Node worker
+|Read `VEXHub` resources and `get` Node resources. Read and update
+`NodeScanConfiguration` and `NodeScanJob` resources and their status. Create,
+update, and delete `NodeSBOM` and `NodeVulnerabilityReport` resources. Cannot
+read Secrets.
+
+|Storage API server
+|Read namespaces, webhook configurations, and flow-control resources. Delegate
+authentication and authorization to the Kubernetes API server.
+
+|MCP server (`mcp.readOnly: true`)
+|Read all `sbomscanner.kubewarden.io` resources, `Image`, `VulnerabilityReport`,
+`WorkloadScanReport`, and `NodeVulnerabilityReport` resources in all
+namespaces. Cannot read Secrets, `SBOM`, or `NodeSBOM` resources.
+
+|MCP server (`mcp.readOnly: false`, default when enabled)
+|Same read rights as above, plus create, update, patch, and delete `Registry`,
+`ScanJob`, `VEXHub`, and `NodeScanJob` resources in all namespaces.
+|===
+
+No component of {sboms-short-name} writes a pod.
+
+[#_threats]
+== Threats by attacker profile
+
+Each attacker profile has a different level of access. Each threat has a
+scenario and a mitigation.
+
+[#_api_attacker]
+=== Attacker with access to the Kubernetes API
+
+This attacker has credentials for the Kubernetes API. RBAC sets what the
+attacker can do.
+
+[#_threat_1]
+==== Threat 1 - Attacker abuses a Registry to scan private registries or probe internal networks
+
+[#_threat_1_scenario]
+===== Scenario
+
+The attacker can create a `Registry` resource in a namespace that holds a
+`kubernetes.io/dockerconfigjson` Secret, even without RBAC rights to read that
+Secret. The worker matches credentials in the Secret against `spec.uri`, so it
+does not send credentials for one registry host to another host. But the
+attacker can set `spec.authSecret` to that Secret and set `spec.uri` to the
+real registry host. The worker then scans that private registry and writes the
+`Image`, `SBOM`, and `VulnerabilityReport` resources into the attacker's
+namespace. The attacker can also set `spec.uri` to an internal cluster address
+or a cloud metadata service to probe the network from the worker pod.
+
+[#_threat_1_mitigation]
+===== Mitigation
+
+* Give the right to create or update `Registry` resources only to trusted
+  users in each namespace.
+* Keep registry pull Secrets separate from namespaces where untrusted users
+  can create `Registry` resources.
+* Restrict registry worker egress with a Kubernetes `NetworkPolicy`.
+  Allow DNS, NATS on port `4222`, and the Kubernetes API.
+  Allow approved container registries, configured Trivy database registries, and configured VEX Hubs.
+  If telemetry is enabled, also allow the configured collector.
+* Use an admission policy to reject `Registry` resources with `spec.insecure:
+  true`.
+
+[#_threat_2]
+==== Threat 2 - Attacker forges a managed Registry or ScanJob snapshot
+
+[#_threat_2_scenario]
+===== Scenario
+
+For a workload-scan managed `Registry`, the registry worker reads
+`spec.authSecret` and `spec.caBundleRef` from the {sboms-short-name}
+installation namespace. Without webhook validation, an attacker can add the
+managed-by label to a `Registry` or forge the
+`sbomscanner.kubewarden.io/registry` snapshot annotation on a `ScanJob`. The
+worker then reads Secrets or ConfigMaps from the installation namespace, or
+from another namespace named in the forged snapshot.
+
+With this access, the attacker uses a `kubernetes.io/dockerconfigjson` Secret
+from that namespace, such as the central workload-scan pull Secret. The worker
+scans the private registry and writes the `Image`, `SBOM`, and
+`VulnerabilityReport` resources into the attacker's namespace. The attacker
+can also probe whether Secret names or keys exist in other namespaces from the
+`ScanJob` failure messages.
+
+[#_threat_2_mitigation]
+===== Mitigation
+
+Only the controller ServiceAccount can set the managed-by label on a
+`Registry` or write the snapshot annotation on a `ScanJob`. The validating
+webhooks reject all other requests.
+
+* Give the rights on `ValidatingWebhookConfiguration` and
+  `MutatingWebhookConfiguration` resources only to cluster operators.
+* Keep the webhooks enabled with `failurePolicy: Fail`.
+
+[#_threat_3]
+==== Threat 3 - Attacker suppresses vulnerabilities through a malicious VEXHub
+
+[#_threat_3_scenario]
+===== Scenario
+
+`VEXHub` is a cluster-scoped resource. An attacker who can create or update a
+`VEXHub` points `spec.url` to a repository that the attacker controls. The
+attacker publishes VEX statements that mark real vulnerabilities as
+`not_affected`. The workers then mark those vulnerabilities as suppressed in
+every `VulnerabilityReport` and `NodeVulnerabilityReport` in the cluster.
+
+[#_threat_3_mitigation]
+===== Mitigation
+
+* Give the right to create, update, or delete `VEXHub` resources only to
+  cluster operators.
+* If you enable the MCP server, set `mcp.readOnly: true` so that MCP clients
+  cannot create or edit `VEXHub` resources.
+* Audit `VEXHub` resources and review suppressed vulnerabilities regularly.
+  Refer to xref:howtos/vex.adoc[VEX Support].
+
+[#_threat_4]
+==== Threat 4 - Attacker tampers with scan results or scan configurations
+
+[#_threat_4_scenario]
+===== Scenario
+
+The attacker can write `storage.sbomscanner.kubewarden.io` resources, or can
+change `WorkloadScanConfiguration` or `NodeScanConfiguration`. The attacker can
+The attacker can delete or edit a `VulnerabilityReport` to hide a critical CVE from
+downstream admission policies. The attacker can disable workload or node scanning
+by changing the corresponding scan configuration.
+broad `skipPatterns` to exclude host directories from node scans.
+
+[#_threat_4_mitigation]
+===== Mitigation
+
+* Give write rights on `Image`, `SBOM`, `VulnerabilityReport`, `NodeSBOM`, and
+  `NodeVulnerabilityReport` resources only to the {sboms-short-name}
+  ServiceAccounts.
+* Give write rights on `WorkloadScanConfiguration` and `NodeScanConfiguration`
+  only to cluster operators.
+* Keep the storage admission plugin active. It stops non-controller accounts
+  from writing managed `WorkloadScanReport` resources.
+
+[#_threat_5]
+==== Threat 5 - Attacker reads sensitive inventory from SBOMs and reports
+
+[#_threat_5_scenario]
+===== Scenario
+
+The attacker can read `SBOM`, `NodeSBOM`, `VulnerabilityReport`,
+`NodeVulnerabilityReport`, or `WorkloadScanReport` resources. The attacker
+learns the exact operating system, packages, and unpatched CVEs on each image,
+workload, and node. The attacker uses this map to select an exploit.
+
+[#_threat_5_mitigation]
+===== Mitigation
+
+* Give namespace-scoped read rights on `Image`, `SBOM`, `VulnerabilityReport`,
+  and `WorkloadScanReport` resources only to the team that owns the namespace.
+* Give read rights on cluster-scoped `NodeSBOM` and `NodeVulnerabilityReport`
+  resources only to cluster operators and security teams.
+
+[#_threat_6]
+==== Threat 6 - Attacker triggers scan floods or storage exhaustion
+
+[#_threat_6_scenario]
+===== Scenario
+
+The attacker creates many `Registry` resources, sets short scan intervals,
+triggers repeated `ScanJob` or `NodeScanJob` resources, or sends large objects
+to the storage API server. The attacker wants to exhaust worker CPU and
+memory, hit registry rate limits, or fill the PostgreSQL disk.
+
+[#_threat_6_mitigation]
+===== Mitigation
+
+{sboms-short-name} enforces these built-in limits:
+
+* Validating webhooks reject a `scanInterval` shorter than one minute.
+* They reject a new `ScanJob` when they find an active job for the same `Registry`.
+  Concurrent creation requests can both pass this check. This check is not an atomic concurrency limit.
+* CEL tag-filter expressions run with a cost limit of `100` to stop CPU
+  exhaustion.
+* The storage API server caps request body size at `100MB` by default.
+
+Add these operator controls:
+
+* Give the right to create `Registry`, `ScanJob`, and `NodeScanJob` resources
+  only to trusted users.
+* Set CPU and memory limits on the workers, and monitor PostgreSQL disk use.
+
+[#_threat_7]
+==== Threat 7 - Attacker reads Secrets in the {sboms-short-name} namespace
+
+[#_threat_7_scenario]
+===== Scenario
+
+The attacker can read Secrets or run commands in pods inside the
+{sboms-short-name} installation namespace. The attacker steals the NATS CA key
+(`sbomscanner-nats-ca`), a NATS client certificate, the PostgreSQL
+credentials, or the MCP Basic Auth Secret. With a NATS certificate, the
+attacker can publish or read messages on any NATS subject because NATS does
+not enforce per-subject permissions. With PostgreSQL credentials, the attacker
+can read or modify every stored SBOM and report directly.
+
+[#_threat_7_mitigation]
+===== Mitigation
+
+* Give access to the {sboms-short-name} namespace (including Secrets, pods,
+  and `pods/exec`) only to cluster operators.
+* Add Kubernetes `NetworkPolicy` resources so that only the {sboms-short-name}
+  components can reach NATS on port `4222`. Allow only the storage API server
+  to reach PostgreSQL on port `5432` as an application client. Allow
+  connections between PostgreSQL instances on that port for replication.
+
+[#_threat_8]
+==== Threat 8 - Attacker changes the Helm release
+
+[#_threat_8_scenario]
+===== Scenario
+
+The attacker can upgrade or edit the Helm release of {sboms-short-name}. The
+attacker turns on `controller.pprof=true`, sets `mcp.disableTLS=true`, sets
+`otel.endpoint` to an `http://` URL, or points `scanner.trivyDBRepository` to
+a malicious database.
+
+[#_threat_8_mitigation]
+===== Mitigation
+
+* Give rights on the Helm release and on the {sboms-short-name} namespace only
+  to cluster operators.
+* Keep the defaults for `controller.pprof` (`false`), `mcp.enabled` (`false`),
+  and `mcp.disableTLS` (`false`).
+
+[#_external_input_attacker]
+=== Attacker who controls a scanned image, registry, or feed
+
+This attacker does not have cluster access, but controls a container image, a
+registry response, a vulnerability database, or a VEX feed that
+{sboms-short-name} reads.
+
+[#_threat_9]
+==== Threat 9 - Attacker serves a crafted image or archive to Trivy
+
+[#_threat_9_scenario]
+===== Scenario
+
+The attacker publishes a container image with crafted layers, deep archives,
+or malformed package metadata. The attacker wants to exhaust worker memory or
+temporary disk space, or exploit a parser bug in Trivy.
+
+[#_threat_9_mitigation]
+===== Mitigation
+
+The registry worker runs as non-root (`65532`), with a read-only root file
+system, `allowPrivilegeEscalation: false`, `RuntimeDefault` seccomp, and all
+Linux capabilities dropped. NATS retries a failed message up to five times and
+then marks the job `Failed`.
+
+* Keep CPU and memory limits configured on the worker Deployment.
+* Keep {sboms-short-name} up to date to receive Trivy security fixes.
+* Scan only registries that you trust.
+
+[#_threat_10]
+==== Threat 10 - Attacker poisons the vulnerability database or a VEX Hub feed
+
+[#_threat_10_scenario]
+===== Scenario
+
+An attacker compromises an upstream vulnerability database or a VEX Hub
+repository. The poisoned database omits CVEs, or the poisoned VEX feed marks
+real vulnerabilities as `not_affected`.
+
+[#_threat_10_mitigation]
+===== Mitigation
+
+* For high-assurance or air-gapped clusters, mirror and review the Trivy
+  databases and VEX Hub repositories in an internal registry and Git server.
+  Refer to xref:howtos/airgap-support.adoc[Air Gap Support].
+* Review the default `VEXHub` resources (`rancher` and `aquasecurity`). If you
+  do not want them, set `controller.defaultVEXHubResources: false` at install
+  time or delete them.
+
+[#_node_attacker]
+=== Attacker with access to a node or the node worker
+
+This attacker either compromises the node worker pod or has root access on a
+cluster node.
+
+[#_threat_11]
+==== Threat 11 - Attacker compromises the node worker pod
+
+[#_threat_11_scenario]
+===== Scenario
+
+The node worker runs on every node as UID `0` with `DAC_READ_SEARCH`, and
+mounts the host root file system at `/host`. An attacker can compromise the
+node worker, for example through a Trivy bug on a file that a workload wrote
+to disk. The attacker can then read sensitive host files such as kubelet
+credentials or container runtime state. The attacker can also write false
+`NodeSBOM` and `NodeVulnerabilityReport` resources and connect to NATS.
+
+[#_threat_11_mitigation]
+===== Mitigation
+
+The node worker mounts `/host` read-only with `mountPropagation: None`. It has
+no `hostNetwork` and no `hostPID`, drops all other capabilities, sets
+`allowPrivilegeEscalation: false`, and uses a separate ServiceAccount that
+cannot read Kubernetes Secrets. Default `skipPatterns` exclude container
+runtime directories.
+
+* If you do not need node scanning, set `controller.nodeScan.enabled: false`.
+  The chart then removes the DaemonSet, and every remaining pod meets the
+  `restricted` Pod Security Admission level. Refer to
+  xref:howtos/production-deployments.adoc#_node_scan_worker[Node scan worker]
+  and xref:tutorials/scanning-nodes.adoc#_pod_security_admission[Pod Security
+  Admission].
+* Keep the default `skipPatterns` in `NodeScanConfiguration`.
+* Keep {sboms-short-name} up to date to receive Trivy security fixes.
+
+[#_threat_12]
+==== Threat 12 - Attacker has root access on a node
+
+[#_threat_12_scenario]
+===== Scenario
+
+The attacker has root access on a node, for example through SSH or a container
+escape. The attacker reads the node worker's ServiceAccount token and NATS
+client certificate, and can forge node scan results or inject NATS messages.
+If a controller, registry worker, storage, NATS, or PostgreSQL pod runs on
+that node, the attacker can also steal its Secrets and tokens.
+
+[#_threat_12_mitigation]
+===== Mitigation
+
+None on the compromised node. No data from that node can be trusted.
+
+To limit the effect:
+
+* Schedule the controller, registry worker, storage API server, NATS, and
+  PostgreSQL pods on dedicated nodes that do not run untrusted application
+  workloads. Use `nodeSelector`, `affinity`, and `tolerations` in the Helm
+  configuration.
+
+[#_mcp_attacker]
+=== Attacker targeting the MCP server
+
+This profile applies only when you enable the experimental MCP server
+(`mcp.enabled: true`).
+
+[#_threat_13]
+==== Threat 13 - Attacker steals MCP credentials or abuses an AI client
+
+[#_threat_13_scenario]
+===== Scenario
+
+The MCP server uses static Basic Auth credentials and runs every request with
+its own cluster-wide ServiceAccount. It does not impersonate the caller's
+Kubernetes RBAC. When `mcp.readOnly` is `false` (the default when enabled),
+any authenticated client can create, update, or delete `Registry`, `ScanJob`,
+`VEXHub`, and `NodeScanJob` resources in all namespaces. An attacker can steal
+the Basic Auth credentials, intercept plain-text traffic when `mcp.disableTLS`
+is `true`, or use prompt injection in scanned metadata. The attacker can then
+create a malicious `VEXHub` or start unauthorized scans.
+
+[#_threat_13_mitigation]
+===== Mitigation
+
+The MCP server uses constant-time comparison for Basic Auth. It limits
+authenticated MCP requests to 10 per second, with bursts of 50. Failed Basic
+Auth attempts bypass this limit.
+
+* Add an HTTP rate limit at the ingress or reverse proxy to restrict failed Basic Auth attempts.
+
+* Keep `mcp.enabled: false` in production unless you need it.
+* If you enable the MCP server, set `mcp.readOnly: true` to remove all write
+  tools and drop write RBAC rights. Refer to
+  xref:howtos/mcp-server.adoc#_read-only-mode[Read-Only Mode].
+* Keep `mcp.disableTLS: false` on any untrusted network. Refer to
+  xref:howtos/mcp-server.adoc#_tls-configuration[TLS Configuration].
+* Use a strong, unique password in `mcp.auth.secretName` and limit network
+  access to port `8222` with a `NetworkPolicy`.
+
+[#_network_attacker]
+=== Network attacker
+
+This attacker can read or change traffic on the network of the cluster.
+
+[#_threat_14]
+==== Threat 14 - Attacker reads or changes traffic between components
+
+[#_threat_14_scenario]
+===== Scenario
+
+The attacker intercepts traffic between the controller, workers, storage API
+server, NATS, PostgreSQL, or the Kubernetes API server. The attacker wants to
+read SBOMs, inject scan messages, or tamper with reports.
+
+[#_threat_14_mitigation]
+===== Mitigation
+
+All internal traffic uses TLS by default:
+
+* Every connection to NATS uses mTLS with certificates from the NATS CA.
+* The Kubernetes API server talks to the admission webhooks and the storage
+  API server over HTTPS with injected CA verification.
+* The storage API server connects to PostgreSQL over TLS 1.2 or higher and
+  requires a valid server certificate.
+
+Add `NetworkPolicy` resources to restrict pod-to-pod access to the required
+ports only.
+
+[#_threat_15]
+==== Threat 15 - Attacker intercepts registry credentials, telemetry, or profiling data
+
+[#_threat_15_scenario]
+===== Scenario
+
+A `Registry` sets `spec.insecure: true`, so the worker skips TLS verification
+or falls back to plain HTTP while it sends registry credentials. Or
+`otel.endpoint` uses `http://` and sends traces and metrics in plain text. Or
+`controller.pprof` is `true` and exposes Go profiling data over plain HTTP on
+port `8082`.
+
+[#_threat_15_mitigation]
+===== Mitigation
+
+* Do not set `spec.insecure: true` on `Registry` resources in production. For
+  private certificate authorities, use `spec.caBundleRef`. Refer to
+  xref:howtos/private-registries.adoc#_private_certificate_authority[Registries
+  with a private certificate authority].
+* Use an `https://` URL for `otel.endpoint`, and configure `otel.caSecretName`
+  and `otel.clientCertificateSecretName` for mTLS. Refer to
+  xref:howtos/opentelemetry.adoc#_configure_mtls[Configure mTLS].
+* Keep `controller.pprof: false` in production.
+
+[#_supply_chain_attacker]
+=== Supply chain attacker
+
+This attacker changes the artifacts of {sboms-short-name} before you install
+them.
+
+[#_threat_16]
+==== Threat 16 - Attacker replaces an image, the Helm chart, or a third-party image
+
+[#_threat_16_scenario]
+===== Scenario
+
+The attacker replaces the controller, worker, storage, or MCP image, the Helm
+chart, or a third-party image (NATS or PostgreSQL) with a malicious version. A
+malicious registry worker can read Secrets across all namespaces. A malicious
+node worker can read the host file system of every node.
+
+[#_threat_16_mitigation]
+===== Mitigation
+
+The project signs every {sboms-short-name} image (`controller`, `worker`,
+`storage`, and `mcp`), its SBOM, its SLSA Build L3 provenance, and the Helm
+chart with Sigstore.
+
+* Make sure that each signature and attestation is valid before you install
+  {sboms-short-name}. Refer to
+  xref:tutorials/verifying-sbom-scanner.adoc[Verifying {sboms-short-name}].
+* Make sure that third-party images (NATS, PostgreSQL, and the Trivy database
+  artifacts) are valid with the methods that their projects document.
+* Install images by digest, not by tag. If you use a private registry, copy
+  only the artifacts with valid signatures.
+* Use {admc-short-name} to make sure that the cluster runs only signed images.
+  The
+  https://github.com/kubewarden/policies/tree/main/policies/verify-image-signatures[verify-image-signatures
+  policy] rejects a pod whose images do not have a valid signature. The
+  {admc-short-name} audit scanner also scans running resources against this
+  policy. Refer to
+  xref:latest@admission-controller:en:explanations/audit-scanner/audit-scanner.adoc[Audit
+  scanner].
+
+[#_out_of_scope]
+== Out of scope
+
+The project does not treat these cases as vulnerabilities of
+{sboms-short-name}:
+
+* An actor does an action that its RBAC rights permit.
+* An attacker has root access on a node, or controls the kernel or the
+  container runtime.
+* Detection gaps or false negatives in upstream Trivy, in the vulnerability
+  databases, or in third-party VEX feeds.
+* Admission or runtime enforcement of scan results. Enforcement is the
+  responsibility of {admc-short-name} or another policy engine.
+* Security of an externally managed PostgreSQL database or OpenTelemetry
+  collector.
+
+[#_report_a_vulnerability]
+== Report a vulnerability
+
+If you find a threat that this page does not describe, report it in private.
+Refer to xref:disclosure.adoc[Security disclosure].
