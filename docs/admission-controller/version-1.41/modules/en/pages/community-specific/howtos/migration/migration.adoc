@@ -1,0 +1,16 @@
+include::partial$variables.adoc[]
+
+= Migration guides
+:page-languages: [en, de, es, fr, ja, pt, zh]
+:revdate: 2026-12-21
+:page-revdate: {revdate}
+:description: Find the migration guides for {admc-name}. Each guide records the breaking changes and other important changes of one version.
+:doc-persona: ["kubewarden-operator"]
+:doc-topic: ["migration", "upgrade"]
+:doc-type: ["explanation"]
+:keywords: ["{admc-name}", "kubewarden", "migration", "upgrade", "breaking changes"]
+:sidebar_label: Migration guides
+:sidebar_position: 10
+:current-version: {page-origin-branch}
+
+This section contains the migration guides for {admc-name}.
