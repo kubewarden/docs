@@ -309,6 +309,39 @@ Use `{release-tag}` for the upstream release tag (image tags, cosign certificate
 
 Do not bump these by hand. The hourly updatecli job runs `updatecli/updatecli.d/update-release-attributes.yaml` for each component. It reads the latest GitHub release of the component repository and the latest `<chart name>-X.Y.Z` release of `kubewarden/helm-charts`, and rewrites the two attributes in the dev version. The chart name per component is `chartName` in `updatecli/values.d/`.
 
+### Code blocks
+
+Start each code block with `[source,LANG]`. Put named entries last:
+
+```asciidoc
+[source,yaml,subs="+attributes"]
+----
+image: ghcr.io/kubewarden/policy-server:{release-tag}
+----
+```
+
+Do not use these forms:
+
+| Form | Problem |
+|---|---|
+| `[,LANG]` | The style is empty. Asciidoctor adds `source` only for a `----` block. |
+| `[subs="+attributes",LANG]` | Asciidoctor gives each entry a position, also named entries. `LANG` is the language only because it is in position 2. |
+| `[source, LANG]` | Use no space after a comma. |
+| `[LANG]` | `LANG` is in the style position. Asciidoctor does not know the style, and the block has no language and no syntax highlighting. |
+
+`scripts/check-source-blocks.sh` finds these forms. It also finds a code
+block header inside a code block, which usually means that a block before
+it is not closed. CI runs the check on `docs/` and `shared/`. Run it
+locally before you open a pull request:
+
+```bash
+./scripts/check-source-blocks.sh
+```
+
+If you change the check, add a test case to
+`scripts/testdata/source-blocks/` and run
+`./scripts/test-check-source-blocks.sh`.
+
 ### Mermaid diagrams
 
 The extension `docs-common/extensions/mermaid-block/mermaid-block.js` (from

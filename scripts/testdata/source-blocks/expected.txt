@@ -1,0 +1,12 @@
+bad.adoc:5:short
+bad.adoc:10:short
+bad.adoc:15:named
+bad.adoc:20:named
+bad.adoc:25:space
+bad.adoc:30:langstyle
+bad.adoc:35:langstyle
+bad.adoc:41:langstyle
+bad.adoc:48:langstyle
+bad.adoc:56:short
+bad.adoc:66:unclosed
+bad.adoc:69:unclosed
