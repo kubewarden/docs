@@ -16,13 +16,6 @@ include::partial$variables.adoc[]
 This guide shows the breaking changes and other important changes in
 {admc-name} v1.39, and how to migrate from v1.38.
 
-[WARNING]
-====
-You cannot skip a version, as the
-xref:reference/upgrade-path.adoc[upgrade path documentation] describes. You
-must migrate from {admc-short-name} v1.38 to v1.39.
-====
-
 [#_changes]
 == Changes
 

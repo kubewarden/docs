@@ -16,13 +16,6 @@ include::partial$variables.adoc[]
 This guide shows the breaking changes in {admc-name} v1.40, and how to
 migrate from v1.39.
 
-[WARNING]
-====
-You cannot skip a version, as the
-xref:reference/upgrade-path.adoc[upgrade path documentation] describes. You
-must migrate from {admc-short-name} v1.39 to v1.40.
-====
-
 [#_empty_namespaced_policies_capabilities_denies_all]
 == An empty PolicyServer `spec.namespacedPoliciesCapabilities` denies all
 
