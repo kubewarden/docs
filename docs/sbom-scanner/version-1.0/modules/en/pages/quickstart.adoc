@@ -2,7 +2,7 @@ include::partial$variables.adoc[]
 
 = {sboms-name} Quick Start
 :description: Install {sboms-name} in a Kubernetes cluster and run an automated container image scan with a Registry custom resource after you install the required components
-:revdate: 2026-10-13
+:revdate: 2026-12-22
 :page-revdate: {revdate}
 
 This guide explains how to install {sboms-short-name} and run an image scan.
@@ -13,6 +13,13 @@ This guide has these steps:
 
 * Deploy the {sboms-short-name} stack in a Kubernetes cluster.
 * Run an image scan with a {registry-cr} custom resource.
+
+The chart deploys a node worker by default.
+
+Before you install the chart, read the
+xref:reference/compatibility.adoc#_node_scanning_requirements[node scanning requirements].
+If you do not need node scans, set `controller.nodeScan.enabled: false` in
+your Helm configuration.
 
 include::partial${build-type}-specific/quick-start-installation.adoc[]
 

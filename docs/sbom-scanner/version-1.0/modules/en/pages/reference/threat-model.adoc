@@ -456,9 +456,14 @@ credentials or container runtime state. The attacker can also write false
 [#_threat_11_mitigation]
 ===== Mitigation
 
-The node worker mounts `/host` read-only with `mountPropagation: None`. It has
-no `hostNetwork` and no `hostPID`, drops all other capabilities, sets
-`allowPrivilegeEscalation: false`, and uses a separate ServiceAccount that
+The chart sets `recursiveReadOnly: Enabled` on `/host`. The worker cannot
+write to the host file system or to file systems mounted under `/host`.
+If the node cannot make the full mount read-only, the worker does not start
+on that node.
+See xref:reference/compatibility.adoc#_node_scanning_requirements[Node scanning requirements].
+
+The node worker has no `hostNetwork` and no `hostPID`. It drops all other
+capabilities and sets `allowPrivilegeEscalation: false`. Its ServiceAccount
 cannot read Kubernetes Secrets. Default `skipPatterns` exclude container
 runtime directories.
 

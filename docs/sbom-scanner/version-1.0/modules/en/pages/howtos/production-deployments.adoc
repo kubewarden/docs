@@ -1,6 +1,6 @@
 include::partial$variables.adoc[]
 = Configuring {sboms-name} for production
-:revdate: 2026-11-09
+:revdate: 2026-12-22
 :page-revdate: {revdate}
 :page-aliases: installation/production-deployments.adoc
 :description: Configure the controller, the storage API server, the worker, PostgreSQL, and NATS of {sboms-name} for high availability and reliable resource use.
@@ -231,6 +231,10 @@ With `controller.nodeScan.enabled` at its default of `true`, the chart
 deploys a second worker as a DaemonSet, one pod on every node. This pod
 reads the root file system of its node to produce a {nodesbom-cr} and a
 {nodevulnerabilityreport-cr}.
+
+Before you install the chart with node scanning on, make sure that the cluster
+and nodes meet the
+xref:reference/compatibility.adoc#_node_scanning_requirements[node scanning requirements].
 
 Reading every file on the node needs either the UID `0` or the Linux
 capability `DAC_READ_SEARCH`. Both the `baseline` and the `restricted` Pod
