@@ -1,0 +1,61 @@
+# Import the migration guides that the upstream repository publishes in
+# .src.path into the dev and latest documentation versions of .component. See
+# scripts/import-migration-guide.sh.
+name: "{{ .name }}"
+pipelineid: "{{ .pipelineid }}"
+
+scms:
+  default:
+    kind: "github"
+    spec:
+      user: "{{ .scm.user }}"
+      email: "{{ .scm.email }}"
+      owner: "{{ .scm.owner }}"
+      repository: "{{ .scm.repository }}"
+      branch: "{{ .scm.branch }}"
+      submodules: false
+      commitusingapi: true
+      commitmessage:
+        hidecredit: true
+        footers: "Signed-off-by: Kubewarden bot <cncf-kubewarden-maintainers@lists.cncf.io>"
+
+targets:
+  importMigrationGuide:
+    name: "Import {{ .component }} migration guides"
+    kind: "shell"
+    scmid: "default"
+    disablesourceinput: true
+    spec:
+      environments:
+        - name: "PATH"
+        - name: "HOME"
+      command: |+
+        #!/bin/sh
+        set -e
+
+        UPSTREAM_DIR="$(mktemp -d)"
+        trap 'rm -rf "$UPSTREAM_DIR"' EXIT
+
+        git clone --quiet --depth 1 --branch "{{ .src.branch }}" "{{ .src.url }}" "$UPSTREAM_DIR" >&2
+
+        scripts/import-migration-guide.sh "{{ .component }}" "${UPSTREAM_DIR}/{{ .src.path }}"
+
+actions:
+  default:
+    kind: "github/pullrequest"
+    scmid: "default"
+    spec:
+      merge:
+        strategy: manual
+# {{ if .pr.title }}
+      title: "{{ .pr.title }}"
+# {{ end }}
+# {{ if .pr.description }}
+      description: "{{ .pr.description }}"
+# {{ end }}
+# {{ if .pr.labels }}
+      labels:
+# {{ range .pr.labels }}
+        - "{{ . }}"
+# {{ end }}
+# {{ end }}
