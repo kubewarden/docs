@@ -1,0 +1,42 @@
+include::partial$variables.adoc[]
+
+= v1.37 to v1.38
+:page-languages: [en, de, es, fr, ja, pt, zh]
+:revdate: 2026-12-21
+:page-revdate: {revdate}
+:description: Migrate {admc-name} from v1.37 to v1.38. Review the changes for the resources that namespaced policies can target, and for the memory limit of policies.
+:doc-persona: ["kubewarden-operator"]
+:doc-topic: ["migration", "upgrade"]
+:doc-type: ["howto"]
+:keywords: ["{admc-name}", "kubewarden", "migration", "upgrade", "namespacedPoliciesAllowedResources", "memory limit", "policy-server"]
+:sidebar_label: From v1.37 to v1.38
+:sidebar_position: 14
+:current-version: {page-origin-branch}
+
+This guide shows the breaking changes and other important changes in
+{admc-name} v1.38, and how to migrate from v1.37.
+
+[WARNING]
+====
+You cannot skip a version, as the
+xref:reference/upgrade-path.adoc[upgrade path documentation] describes. You
+must migrate from {admc-short-name} v1.37 to v1.38.
+====
+
+[#_changes]
+== Changes
+
+* Namespaced policies (`AdmissionPolicy` and `AdmissionPolicyGroup`) can
+  target only the resources that are part of an allow list. The Helm
+  value `namespacedPoliciesAllowedResources` sets this list. After the
+  upgrade, a policy that targets a resource that is not in the default
+  allow list gets the `rejected` status. The controller also removes the
+  webhook of this policy. See
+  xref:howtos/security-hardening/security-hardening.adoc#_namespaced_policy_allowed_resources[Namespaced
+  policy allowed resources].
+
+* The `policy-server` applies a default memory limit of 256 MiB to the linear
+  memory of each policy. If a policy needs more memory, increase the limit the
+  `KUBEWARDEN_POLICY_MEMORY_LIMIT` environment variable. See
+  xref:reference/policy-evaluation-timeout.adoc#_policy_memory_limit[Policy
+  memory limit].
