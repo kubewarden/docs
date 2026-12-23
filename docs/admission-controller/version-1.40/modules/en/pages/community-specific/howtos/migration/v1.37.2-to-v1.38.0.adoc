@@ -2,8 +2,9 @@ include::partial$variables.adoc[]
 
 = v1.37 to v1.38
 :page-languages: [en, de, es, fr, ja, pt, zh]
-:revdate: 2026-12-21
+:revdate: 2026-12-23
 :page-revdate: {revdate}
+:page-aliases: community-specific/howtos/migration/from-137-to-138.adoc
 :description: Migrate {admc-name} from v1.37 to v1.38. Review the changes for the resources that namespaced policies can target, and for the memory limit of policies.
 :doc-persona: ["kubewarden-operator"]
 :doc-topic: ["migration", "upgrade"]

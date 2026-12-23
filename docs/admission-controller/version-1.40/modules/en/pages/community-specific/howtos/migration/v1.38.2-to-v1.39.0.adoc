@@ -2,8 +2,9 @@ include::partial$variables.adoc[]
 
 = v1.38 to v1.39
 :page-languages: [en, de, es, fr, ja, pt, zh]
-:revdate: 2026-12-21
+:revdate: 2026-12-23
 :page-revdate: {revdate}
+:page-aliases: community-specific/howtos/migration/from-138-to-139.adoc
 :description: Migrate {admc-name} from v1.38 to v1.39. Review the changes for the certificates and the webhook configurations of the controller.
 :doc-persona: ["kubewarden-operator"]
 :doc-topic: ["migration", "upgrade"]
