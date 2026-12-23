@@ -296,6 +296,37 @@ Some partials are copies of files that upstream repositories generate. Do not ed
 
 The partials land in the current dev version only. An hourly updatecli job (`.github/workflows/updatecli.yml`) watches upstream releases. When a new release appears, the job promotes the dev version and points the values files at the next dev version.
 
+### Imported migration guides
+
+At each stable release, `adm-controller` publishes a migration guide as
+`docs/migration-guides/vA.B.C-to-vD.E.F.md`. The scheduled updatecli job
+`.github/workflows/update-ref-docs.yml` runs
+`scripts/import-migration-guide.sh`, which:
+
+- Finds the dev version, that is the version with `prerelease:`, and the
+  latest version, that is the version with `display: 'X.Y-latest'`.
+- Converts each upstream guide that ends in one of these versions to
+  AsciiDoc with pandoc, and adds the page header. For example, for
+  `version-1.40` it converts `v1.39.0-to-v1.40.0.md` and
+  `v1.40.0-to-v1.40.1.md`.
+- Writes the page in the version of the guide, with the name of the upstream
+  file, for example `v1.39.0-to-v1.40.0.adoc`.
+- Adds the page to `partials/community-specific/nav-migrations.adoc`.
+
+The latest version gets the guides for patch releases, and the guide for a
+minor release if the docs promotion runs before the import.
+
+The script only creates pages. If the page exists, the script does not change
+it. Edit an imported page by hand after the import, for example to use the
+product name attributes. To import again, delete the page and its nav entry.
+The values file is `updatecli/values.d/migration-guide-admission-controller.yaml`.
+
+To run the script locally, you need pandoc and a clone of `adm-controller`:
+
+```bash
+./scripts/import-migration-guide.sh admission-controller ../adm-controller/docs/migration-guides
+```
+
 ### Release version attributes
 
 Each component's dev version defines two AsciiDoc attributes in `partials/community-specific/variables.adoc`:

@@ -63,3 +63,9 @@ policies:
     values:
       - values.d/scm.yaml
       - values.d/crd-ref-docs-network-enforcer.yaml
+  - name: Import admission controller migration guides
+    config:
+      - updatecli.d/import-migration-guide.yaml
+    values:
+      - values.d/scm.yaml
+      - values.d/migration-guide-admission-controller.yaml

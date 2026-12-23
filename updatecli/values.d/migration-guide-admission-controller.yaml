@@ -1,0 +1,14 @@
+---
+name: "Import admission controller migration guides"
+pipelineid: "migration-guide-admission-controller"
+component: "admission-controller"
+src:
+  url: "https://github.com/kubewarden/adm-controller.git"
+  branch: "main"
+  path: "docs/migration-guides"
+pr:
+  title: "Add Kubewarden admission controller migration guide"
+  description: "Automatically import the migration guide from the kubewarden/adm-controller repository. Review the converted AsciiDoc before you merge."
+  labels:
+    - "kind/chore"
+    - "area/documentation"
