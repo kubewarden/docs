@@ -1,0 +1,686 @@
+include::partial$variables.adoc[]
+
+= Threat model
+:revdate: 2026-12-21
+:page-revdate: {revdate}
+:description: The threat model of {ne-name}: the trust boundaries, the attackers that it considers, and the controls that stop each threat.
+:doc-persona: ["kubewarden-all"]
+:doc-topic: ["security", "threat-model"]
+:doc-type: ["reference"]
+:keywords: ["{ne-name}", kubewarden, kubernetes, security, threat model, network policy]
+
+This page gives the threat model of {ne-name}. It lists the attackers that
+{ne-name} considers, what each attacker can do, and the controls that stop
+each threat. Use it to make the threat model for your own cluster.
+
+Read xref:explanations/architecture.adoc[Architecture] first. This page
+uses the components and the trust boundaries that it describes.
+
+[#_scope]
+== Scope and assumptions
+
+The threat model uses these assumptions:
+
+* The Linux kernel, the container runtime, and the kubelet are trusted and
+  have all security patches.
+* The {data-plane-term} is trusted and has all security patches. The data
+  plane is {istio-ambient-term}, {calico-term}, or {cilium-term}.
+* The cluster follows the
+  https://kubernetes.io/docs/tasks/administer-cluster/securing-a-cluster/[Kubernetes
+  security recommendations].
+* A user or a workload with access to the Kubernetes API is trusted up to
+  the rights that RBAC gives it, and no further.
+* {cert-manager-term} and its CSI driver are trusted.
+* The operator installs signed artifacts of {ne-short-name}.
+
+{ne-short-name} does not defend a cluster against a user who does what RBAC
+permits. For example, a user who can delete a `WorkloadNetworkPolicy` can
+stop the enforcement of that policy. This is the responsibility of the
+cluster operator. A path that lets an actor do more than RBAC permits is a
+vulnerability.
+
+[#_what_ne_protects]
+=== What {ne-short-name} protects
+
+{ne-short-name} learns the traffic of each workload and writes an
+{allow-list-term} of its peers. When you promote the allow-list to
+`protect` mode, {ne-short-name} writes a {native-policy-object-term}. This
+object is an Istio {authorizationpolicy-term} or a Kubernetes
+{networkpolicy-term}. The data plane enforces it.
+
+{ne-short-name} does not block traffic itself. It adds no proxy and no eBPF
+program to the traffic path. As a result, a rendered policy gives the same
+protection as a policy that you write by hand for the same data plane.
+
+A rendered policy covers only some traffic. For example, on Istio it covers
+inbound TCP traffic only. The
+xref:reference/known_limitations.adoc[Known limitations] page lists the
+traffic that a rendered policy does not cover.
+
+[#_data_plane_threats]
+=== Threats to the data plane
+
+The data plane enforces each rendered policy. As a result, the threat model
+of the data plane also applies to the traffic that {ne-short-name}
+protects. This page does not repeat those threats. Read the documents of
+your data plane:
+
+* Cilium:
+  https://docs.cilium.io/en/stable/security/threat-model/[Cilium threat
+  model].
+* Istio:
+  https://istio.io/latest/docs/ops/best-practices/security/[Istio security
+  best practices]. This page tells which traffic Istio does not capture, and
+  how to add Kubernetes `NetworkPolicy` resources as a second layer.
+* Calico:
+  https://docs.tigera.io/calico/latest/network-policy/comms/crypto-auth[Configure
+  encryption and authentication to secure Calico components] and
+  https://docs.tigera.io/calico/latest/network-policy/adopt-zero-trust[Adopt
+  a zero trust network model].
+
+These documents describe, for example, how a privileged container or an
+attacker on the node network can bypass the data plane.
+
+[#_assets_and_trust_boundaries]
+== Assets and trust boundaries
+
+[cols="1,3", options="header"]
+|===
+|Asset |Why it matters
+
+|The {controller-term}
+|It reads the flows of the cluster, writes the proposals, and writes the
+native policy objects. It has the right to create, change, and delete
+`NetworkPolicy` and `AuthorizationPolicy` resources in all namespaces.
+
+|The xref:glossary.adoc#_agent[agent], with the Istio provider only
+|It runs on each node and reads the ztunnel logs from the host. It runs as
+root, with no Linux capabilities and a read-only root file system. It has
+no service account token.
+
+|The `WorkloadNetworkPolicy` and `WorkloadNetworkPolicyProposal` resources
+|They hold the allow-list and the mode of each workload and
+{direction-term}.
+
+|The native policy objects
+|The data plane enforces them. The controller owns them and keeps them the
+same as their `WorkloadNetworkPolicy`.
+
+|The {promote-label-term} label
+|It turns a proposal into a policy.
+
+|The admission webhook and the Validating Admission Policies
+|They protect the value of the promote label, the owner of a proposal, and
+the rule of one policy for each workload and direction.
+
+|The certificate authority in the {ne-short-name} namespace
+|It issues the certificates of the webhook, the controller, and each agent.
+
+|The client credentials for the {flow-source-term}
+|With them, the controller reads the flows of all workloads from
+{goldmane-term}, on Calico, or from {hubble-relay-term}, on Cilium.
+
+|The violation records and the OpenTelemetry events
+|They tell you which traffic the policies blocked, or will block.
+|===
+
+The components use these trust boundaries:
+
+* The controller writes the Kubernetes resources through the Kubernetes
+  API. No component writes a pod.
+* With Istio, the controller connects to each agent over gRPC with mutual
+  TLS (mTLS). With mTLS, the client and the server each prove their
+  identity with a certificate. Each pod receives its certificate through
+  the cert-manager CSI driver.
+* With Calico, the controller connects to Goldmane with mTLS. With Cilium,
+  the controller connects to Hubble Relay with mTLS by default. Refer to
+  xref:reference/compatibility.adoc#_provider-tls[Provider TLS].
+* The admission webhook and the Validating Admission Policies fail closed.
+  If the controller does not answer, the API server rejects each create and
+  update of a `WorkloadNetworkPolicy`.
+* The controller serves its metrics over HTTPS. Only a client that the
+  Kubernetes API authorizes can read them.
+
+The table below summarizes the main RBAC rights of each component:
+
+[cols="1,3", options="header"]
+|===
+|Component |RBAC rights
+
+|Controller
+|Read namespaces, pods, and the workload resources. Read, create, update,
+and delete `WorkloadNetworkPolicy`, `WorkloadNetworkPolicyProposal`,
+`NetworkPolicy`, and `AuthorizationPolicy` resources, in all namespaces.
+Update the status of `WorkloadNetworkPolicy`. With Calico or Cilium in the
+`existingSecret` TLS mode, read the provider TLS credentials in the
+namespace of the provider. Refer to
+xref:reference/compatibility.adoc#_provider-tls[Provider TLS].
+
+|Agent
+|None.
+|===
+
+To inspect the full set of RBAC objects that the Helm chart installs, run:
+
+[source,console]
+----
+kubectl get clusterrole,clusterrolebinding,role,rolebinding -A \
+  -l app.kubernetes.io/name=network-enforcer
+----
+
+[#_threats]
+== Threats by attacker profile
+
+Each attacker profile has a different level of access. Each threat has a
+scenario and a mitigation.
+
+[#_workload_attacker]
+=== Attacker in a workload container
+
+This attacker runs code in a container, for example through a vulnerable
+application or a compromised image. The attacker has no extra Kubernetes
+rights, no extra Linux capabilities, and no access to the host namespaces.
+
+[#_threat_1]
+==== Threat 1 - Attacker connects to a peer that the policy does not allow
+
+[#_threat_1_scenario]
+===== Scenario
+
+The attacker connects from the compromised workload to another workload,
+to look for more targets.
+
+[#_threat_1_mitigation]
+===== Mitigation
+
+Set the `WorkloadNetworkPolicy` of each workload to `protect` mode.
+{ne-short-name} then writes the native policy object, and the data plane
+drops each connection that this object does not allow. {ne-short-name}
+records a {violation-term}.
+
+On Calico and Cilium, learning creates an egress proposal for the source
+workload and an ingress proposal for the destination workload. Promote the
+two proposals. On Istio, only the ingress policy of the destination workload
+stops the connection.
+
+[#_threat_2]
+==== Threat 2 - Attacker uses traffic that the rendered policy does not cover
+
+[#_threat_2_scenario]
+===== Scenario
+
+The attacker uses traffic that no rendered policy controls. For example:
+
+* On Istio, the attacker sends UDP traffic, or connects to a workload
+  outside the mesh.
+* On Istio, the attacker connects to a destination outside the cluster.
+* The attacker sends traffic that the data plane does not filter, such as
+  ICMP on some CNIs.
+
+{ne-short-name} does not learn external egress. On Calico and Cilium, a
+rendered egress `NetworkPolicy` still restricts it. `NetworkPolicy` also
+restricts SCTP traffic when the CNI supports SCTP enforcement.
+
+[#_threat_2_mitigation]
+===== Mitigation
+
+Add a second layer of policies for this traffic. For example, on Istio,
+add Kubernetes `NetworkPolicy` resources that your CNI enforces. Write the
+policies for external destinations by hand.
+
+Refer to
+xref:reference/known_limitations.adoc#_istio-learns-and-enforces-ingress-only[Istio
+learns and enforces ingress only],
+xref:reference/known_limitations.adoc#_egress-outside-the-cluster-is-not-learned[Egress
+outside the cluster is not learned], and
+xref:reference/known_limitations.adoc#_protocol-coverage[Protocol coverage].
+
+[#_threat_3]
+==== Threat 3 - Attacker uses a principal that other workloads share
+
+[#_threat_3_scenario]
+===== Scenario
+
+On Istio, the rendered policy names each peer by its {principal-term}. The
+principal comes from the ServiceAccount of the pod. Workloads that use the
+same ServiceAccount have the same principal. The attacker controls one of
+these workloads. Each policy that allows the principal also allows the
+attacker.
+
+[#_threat_3_mitigation]
+===== Mitigation
+
+Give each workload its own ServiceAccount. Do not run workloads with the
+`default` ServiceAccount. Read the principals of each proposal before you
+promote it.
+
+[#_threat_4]
+==== Threat 4 - Attacker floods the violation records
+
+[#_threat_4_scenario]
+===== Scenario
+
+The attacker makes many connections that a policy does not allow. The
+attacker wants to hide a connection among many {violation-record-term}s.
+On Istio, the buffer of the agent can also fill up, and the agent then
+loses the oldest events.
+
+[#_threat_4_mitigation]
+===== Mitigation
+
+The data plane decides on each connection without {ne-short-name}. A lost
+event does not change the decision. In `protect` mode, the data plane still
+drops each connection.
+
+Each policy status keeps up to 100 active records and 100 acknowledged
+records. For a longer history, enable OpenTelemetry export to a collector
+with persistent storage. Export cannot recover events that the Istio agent
+loses from its buffer. Refer to
+xref:howtos/production-deployments.adoc#_telemetry[Telemetry] and
+xref:reference/known_limitations.adoc#_violation-status-is-capped-at-100-records[Violation
+status is capped at 100 records].
+
+[#_learning_attacker]
+=== Attacker who controls a workload during learning
+
+This attacker controls a workload while {ne-short-name} learns its
+traffic. The attacker has the same access as the attacker in a workload
+container.
+
+[#_threat_5]
+==== Threat 5 - Attacker adds its traffic to a proposal
+
+[#_threat_5_scenario]
+===== Scenario
+
+The attacker connects to other workloads while the workload is in the
+{learn-phase-term} phase. The controller adds each peer to the
+{workloadnetworkpolicyproposal-cr}. If you promote the proposal, the policy
+allows the traffic of the attacker.
+
+[#_threat_5_mitigation]
+===== Mitigation
+
+* Read each proposal before you promote it. Remove each peer and port that
+  the workload does not need.
+* Learn the policies in a cluster that you trust, for example a test
+  cluster. Then apply the policies to production as code.
+* Limit learning to the namespaces that you onboard. Refer to
+  xref:howtos/production-deployments.adoc#_learning_scope[Learning scope].
+
+[#_api_attacker]
+=== Attacker with access to the Kubernetes API
+
+This attacker has credentials for the Kubernetes API. RBAC sets what the
+attacker can do.
+
+[#_threat_6]
+==== Threat 6 - Attacker starts a pod that a peer rule matches
+
+[#_threat_6_scenario]
+===== Scenario
+
+A learned rule does not name one pod. It names a group of pods:
+
+* On Calico and Cilium, a rule names the namespace of the peer and the pod
+  labels of the peer workload.
+* On Istio, a rule names the principal of the peer, that is its
+  ServiceAccount.
+
+The attacker can create pods in the namespace of an allowed peer. The
+attacker creates a pod with the same labels, or with the same
+ServiceAccount. The policy allows the traffic of this pod.
+
+[#_threat_6_mitigation]
+===== Mitigation
+
+* Give the right to create pods and workloads only to the users who own the
+  namespace.
+* Use an admission policy to control which labels and which
+  ServiceAccount a pod can use. Refer to
+  xref:latest@admission-controller:en:introduction.adoc[{admc-name}].
+
+[#_threat_7]
+==== Threat 7 - Attacker weakens or deletes a WorkloadNetworkPolicy
+
+[#_threat_7_scenario]
+===== Scenario
+
+The attacker can change `WorkloadNetworkPolicy` resources in a namespace.
+The attacker adds peers or ports, sets `spec.mode` to `monitor`, or deletes
+the policy. The controller then changes or deletes the native policy
+object.
+
+[#_threat_7_mitigation]
+===== Mitigation
+
+* Give the right to change `WorkloadNetworkPolicy` resources only to the
+  users who own the security of the namespace.
+* Keep each policy in a Git repository. Review each change before you apply
+  it.
+* Use the Kubernetes audit log to find changes to the policies.
+
+[#_threat_8]
+==== Threat 8 - Attacker changes or promotes a proposal
+
+[#_threat_8_scenario]
+===== Scenario
+
+The attacker can change `WorkloadNetworkPolicyProposal` resources. The
+attacker adds peers to a proposal and then adds the promote label. The
+controller creates a policy with those peers.
+
+[#_threat_8_mitigation]
+===== Mitigation
+
+Give the right to change `WorkloadNetworkPolicyProposal` resources only to
+the users who promote policies. Review each new `WorkloadNetworkPolicy`
+before you set its mode to `protect`.
+
+[#_threat_9]
+==== Threat 9 - Attacker adds a native policy that allows more traffic
+
+[#_threat_9_scenario]
+===== Scenario
+
+The attacker can create `NetworkPolicy` or `AuthorizationPolicy` resources.
+The attacker creates one more policy for a protected workload. The data
+plane adds the allow rules of all policies that select the workload. As a
+result, the workload accepts the traffic that the new policy allows.
+
+The controller repairs rule changes to rendered policies that it still owns
+and recreates deleted policies. If an attacker removes or changes the
+controller owner reference, reconciliation fails with
+`PolicyOwnershipConflict` instead of repairing the policy.
+
+[#_threat_9_mitigation]
+===== Mitigation
+
+Give the rights to create, update, patch, and delete `NetworkPolicy` and
+`AuthorizationPolicy` resources only to the cluster operators. Use the
+Kubernetes audit log to find policies that {ne-short-name} does not own.
+Each rendered policy has the label
+`app.kubernetes.io/managed-by: network-enforcer`.
+
+[#_threat_10]
+==== Threat 10 - Attacker deletes the admission webhook or the Validating Admission Policies
+
+[#_threat_10_scenario]
+===== Scenario
+
+The attacker deletes both the webhook configuration and the
+xref:glossary.adoc#_validating-admission-policy[Validating Admission
+Policies] of {ne-short-name}. The attacker then changes the owner of a
+proposal, or creates a second policy for a workload.
+
+[#_threat_10_mitigation]
+===== Mitigation
+
+Give the rights on `ValidatingWebhookConfiguration`,
+`ValidatingAdmissionPolicy`, and `ValidatingAdmissionPolicyBinding`
+resources only to the cluster operators.
+
+[#_threat_11]
+==== Threat 11 - Attacker stops the controller
+
+[#_threat_11_scenario]
+===== Scenario
+
+The attacker deletes the controller Deployment or scales it to zero.
+
+[#_threat_11_mitigation]
+===== Mitigation
+
+The rendered policies stay in the cluster, and the data plane continues to
+enforce them. But the controller does not learn, does not record
+violations, and does not repair a changed rendered policy.
+
+Give the rights on the namespace of {ne-short-name} only to the cluster
+operators. Send an alert when the controller stops. Refer to
+xref:howtos/production-deployments.adoc#_controller[Controller].
+
+[#_threat_12]
+==== Threat 12 - Attacker reads the policies and the proposals
+
+[#_threat_12_scenario]
+===== Scenario
+
+The attacker can read the resources of {ne-short-name}, or the native
+policy objects that {ne-short-name} writes. The attacker learns which
+workloads talk to each other, and on which ports. The attacker uses this
+map to select the next target.
+
+[#_threat_12_mitigation]
+===== Mitigation
+
+Give the right to read these resources only to the users who need it:
+
+* `WorkloadNetworkPolicy` and `WorkloadNetworkPolicyProposal` resources.
+* `NetworkPolicy` resources, on Calico and Cilium.
+* `AuthorizationPolicy` resources, on Istio.
+
+The native policy objects hold the same peers and ports as the
+`WorkloadNetworkPolicy` resources.
+
+[#_threat_13]
+==== Threat 13 - Attacker gets a certificate from the certificate authority of {ne-short-name}
+
+[#_threat_13_scenario]
+===== Scenario
+
+The attacker can create pods in the namespace of {ne-short-name}. The
+attacker creates a pod that requests a certificate through the cert-manager
+CSI driver. The certificate authority in this namespace issues it. With
+this certificate, the attacker can pose as the controller and read the
+events of each agent. The attacker can also pose as an agent and send
+false events to the controller.
+
+[#_threat_13_mitigation]
+===== Mitigation
+
+* Give the right to create pods in the namespace of {ne-short-name} only to
+  the cluster operators.
+* Add a `NetworkPolicy` that permits traffic to the gRPC port of the agent
+  only from the controller. The chart does not create this policy. Refer to
+  xref:howtos/production-deployments.adoc#_istio_agent[Istio agent
+  DaemonSet].
+
+[#_threat_14]
+==== Threat 14 - Attacker changes the Helm release
+
+[#_threat_14_scenario]
+===== Scenario
+
+The attacker can change the Helm release of {ne-short-name}. The attacker
+changes one of these values:
+
+* The provider endpoint. The attacker points it to a server that sends
+  false flows.
+* The TLS mode of Cilium. The value `insecure` sends the flows in plain text.
+* The flow dumper. When it is on, each node exposes the raw flows.
+* The extra arguments of the agent. An argument can turn off mTLS.
+* The learning scope.
+
+[#_threat_14_mitigation]
+===== Mitigation
+
+Give the rights on the Helm release and on the namespace of
+{ne-short-name} only to the cluster operators. Keep the default values for
+the TLS mode and the flow dumper. Refer to
+xref:howtos/production-deployments.adoc#_keep_the_flow_dumper_off[Keep the
+flow dumper off].
+
+[#_threat_15]
+==== Threat 15 - Attacker reads the client credentials of the flow source
+
+[#_threat_15_scenario]
+===== Scenario
+
+The attacker reads the client certificate that the controller uses for
+Goldmane or Hubble Relay. For example, the attacker can read Secrets in the
+namespace of the provider, or can run commands in the controller pod. With
+this certificate, the attacker reads the flows of all workloads in the
+cluster.
+
+[#_threat_15_mitigation]
+===== Mitigation
+
+* Give the right to read Secrets in the namespace of the provider only to
+  the cluster operators.
+* Give the right to run commands in pods of the {ne-short-name} namespace
+  only to the cluster operators.
+* Limit the network access to Goldmane and Hubble Relay. Refer to the
+  documents in xref:#_data_plane_threats[Threats to the data plane].
+
+[#_host_attacker]
+=== Attacker with root access on a node
+
+This attacker has root access on a node, for example through SSH or a
+container escape. The threat models of the data plane describe the effect
+on the enforcement. Refer to xref:#_data_plane_threats[Threats to the data
+plane].
+
+[#_threat_16]
+==== Threat 16 - Attacker controls a node
+
+[#_threat_16_scenario]
+===== Scenario
+
+On Istio, the attacker writes false lines to the ztunnel logs. The agent
+reads them and sends false learning events and violations to the
+controller. The attacker can also read the certificate of the agent. If the
+controller runs on the node, the attacker can read its certificates and its
+service account token.
+
+[#_threat_16_mitigation]
+===== Mitigation
+
+None on that node. No data from such a node can be trusted.
+
+To limit the effect:
+
+* Read each proposal before you promote it. Refer to
+  xref:#_threat_5[Threat 5].
+* Run the controller on nodes that do not run application workloads. Refer
+  to xref:howtos/production-deployments.adoc#_schedule_the_controller[Schedule
+  the controller].
+
+[#_network_attacker]
+=== Network attacker
+
+This attacker can read or change traffic on the network of the cluster.
+
+[#_threat_17]
+==== Threat 17 - Attacker reads or changes the traffic between components
+
+[#_threat_17_scenario]
+===== Scenario
+
+The attacker reads or changes the gRPC traffic between the controller and
+the agents, or between the controller and the flow source. The attacker
+wants to read the flows, or to send false flows.
+
+[#_threat_17_mitigation]
+===== Mitigation
+
+By default, all this traffic uses TLS:
+
+* Between the controller and each agent, both ends use mTLS with TLS 1.3.
+  The agent accepts only a client certificate with the identity of the
+  controller. The controller accepts only an agent certificate that names
+  the agent pod.
+* Goldmane always requires mTLS.
+* Hubble Relay uses mTLS, unless you set the TLS mode to `insecure`.
+
+Do not set the TLS mode of Cilium to `insecure`. Do not turn off mTLS with
+extra arguments.
+
+[#_threat_18]
+==== Threat 18 - Attacker reads the flow dumper
+
+[#_threat_18_scenario]
+===== Scenario
+
+The xref:glossary.adoc#_flow-dumper[flow dumper] is a debug tool of the
+controller. It keeps a copy of the most recent flows in memory and returns
+them on request. Learning and the violation records do not use it.
+
+The flow dumper is on. It serves the raw flows over plain HTTP, with no
+authentication, on a `NodePort` of each node. The attacker reads the flows
+of the cluster.
+
+[#_threat_18_mitigation]
+===== Mitigation
+
+Keep the flow dumper off in production. It is off by default. Refer to
+xref:howtos/troubleshooting.adoc#_flow-dumper[Flow dumper].
+
+[#_threat_19]
+==== Threat 19 - Attacker reads the telemetry
+
+[#_threat_19_scenario]
+===== Scenario
+
+The controller sends the violation events to an OpenTelemetry collector.
+With an `http://` endpoint, the events go over plain text. The attacker
+reads the events and learns which traffic the policies block.
+
+[#_threat_19_mitigation]
+===== Mitigation
+
+Use an `https://` endpoint for the collector. If the collector supports
+mTLS, use it. Refer to xref:howtos/production-deployments.adoc#_telemetry[Telemetry].
+
+[#_supply_chain_attacker]
+=== Supply chain attacker
+
+This attacker changes the artifacts of {ne-short-name} before you install
+them.
+
+[#_threat_20]
+==== Threat 20 - Attacker replaces an image or the Helm chart
+
+[#_threat_20_scenario]
+===== Scenario
+
+The attacker replaces the controller image, the agent image, or the Helm
+chart with a malicious version. The malicious controller can then write
+`NetworkPolicy` and `AuthorizationPolicy` resources in all namespaces.
+
+[#_threat_20_mitigation]
+===== Mitigation
+
+{ne-short-name} signs each image, each SBOM, the provenance of each image, and
+the Helm chart. Make sure that each signature is valid before you install
+{ne-short-name}. Refer to
+xref:tutorials/verifying-network-enforcer.adoc[Verifying {ne-short-name}].
+
+Install the images by digest, not by tag. If you use a private registry,
+copy only the artifacts that you verified.
+
+Use {admc-short-name} to make sure that the cluster runs only signed images.
+The
+https://github.com/kubewarden/policies/tree/main/policies/verify-image-signatures[verify-image-signatures
+policy] rejects a pod whose images do not have a valid signature.
+
+[#_out_of_scope]
+== Out of scope
+
+These cases are not treated as vulnerabilities of
+{ne-short-name}:
+
+* An actor does an action that its RBAC rights permit.
+* An attacker has root access on a node, or controls the kernel or the
+  container runtime.
+* An attacker bypasses the data plane. The threat model of the data plane
+  covers this case.
+* An allow-list permits traffic that it must not permit. The content of a
+  policy is the responsibility of the user.
+* An attack uses traffic that the
+  xref:reference/known_limitations.adoc[Known limitations] page lists.
+
+[#_report_a_vulnerability]
+== Report a vulnerability
+
+If you find a threat that this page does not describe, report it in
+private. Refer to xref:disclosure.adoc[Security disclosure].
