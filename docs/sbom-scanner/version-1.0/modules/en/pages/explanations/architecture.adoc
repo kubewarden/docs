@@ -1,7 +1,7 @@
 include::partial$variables.adoc[]
 
 = {sboms-name} architecture
-:revdate: 2026-10-14
+:revdate: 2026-12-22
 :page-revdate: {revdate}
 :description: How {sboms-name} is built: the controller, the workers, the queue, the storage API server, and the path of a scan from a Registry resource to a VulnerabilityReport.
 :doc-persona: kubewarden-all
@@ -126,8 +126,14 @@ The node worker is the same binary as the worker, deployed as a DaemonSet.
 Each pod subscribes to a queue subject that carries the name of its node, so
 a node scan message reaches one pod only. The pod mounts the root file
 system of the node read-only, runs as root, and holds one Linux capability,
-`DAC_READ_SEARCH`. It has no host network and no host PID namespace. See
-xref:tutorials/scanning-nodes.adoc[Scanning nodes] for the Pod Security
+`DAC_READ_SEARCH`. It has no host network and no host PID namespace.
+
+The chart sets `recursiveReadOnly: Enabled` on `/host`. This makes each file
+system under the host mount read-only. If the node cannot make the full
+mount read-only, the worker does not start on that node. See
+xref:reference/compatibility.adoc#_node_scanning_requirements[Node scanning requirements].
+
+See xref:tutorials/scanning-nodes.adoc[Scanning nodes] for the Pod Security
 Admission consequences.
 
 === Storage API server

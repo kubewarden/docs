@@ -1,7 +1,7 @@
 include::partial$variables.adoc[]
 
 = Scanning Nodes
-:revdate: 2026-11-26
+:revdate: 2026-12-22
 :page-revdate: {revdate}
 :page-aliases: user-guide/scanning-nodes.adoc
 :description: Configure node scanning and understand node vulnerability reports.
@@ -26,6 +26,9 @@ on the node scans the host filesystem and produces a `NodeSBOM` (in SPDX
 format) and a `NodeVulnerabilityReport` for that node.
 
 === Enabling Node Scan
+
+Before you enable node scans, make sure that the cluster and nodes meet the
+xref:reference/compatibility.adoc#_node_scanning_requirements[node scanning requirements].
 
 Node scanning is inactive until you create a `NodeScanConfiguration`
 resource. Without it, no scans run and manually created `NodeScanJob`

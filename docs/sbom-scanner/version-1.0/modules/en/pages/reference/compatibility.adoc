@@ -1,7 +1,7 @@
 include::partial$variables.adoc[]
 
 = Compatibility
-:revdate: 2026-10-14
+:revdate: 2026-12-22
 :page-revdate: {revdate}
 :description: The cluster requirements of {sboms-name}: Kubernetes, cert-manager, PostgreSQL, and the components that the chart bundles or that you can add.
 :keywords: ["{sboms-name}", "kubewarden", "kubernetes", "compatibility", "dependencies", "requirements"]
@@ -28,12 +28,12 @@ them. Where the project states no minimum version, this page says so.
 |Component |Version/Requirement |Notes
 
 |*Kubernetes*
-|No stated minimum. Tested with 1.33.
+|Tested with 1.33. No stated minimum without node scanning.
 |The chart sets no `kubeVersion`. The storage API server is an aggregated API
 server, so the cluster must have the API aggregation layer on. All common
 distributions do. The custom resource definitions declare selectable fields,
 a feature that Kubernetes 1.32 and later honors and that older versions
-ignore.
+ignore. See xref:#_node_scanning_requirements[Node scanning requirements].
 
 |*Architecture*
 |x86_64, aarch64
@@ -69,6 +69,30 @@ an external PostgreSQL instance].
 default StorageClass unless `storage.postgres.cnpg.storage.storageClass`
 names one.
 |===
+
+[#_node_scanning_requirements]
+== Node scanning requirements
+
+Node scanning requires Kubernetes 1.33 or later. Kubernetes 1.33 is the first
+release with stable support for recursive read-only mounts. A recursive
+read-only mount prevents writes to every file system under the mount.
+
+Each node that runs a node worker needs:
+
+* Linux kernel 5.12 or later.
+* A CRI runtime that supports the feature: `containerd` 2.0 or later, or
+  `CRI-O` 1.30 or later.
+* An OCI runtime that supports the feature: `runc` 1.1 or later, or
+  `crun` 1.8.6 or later.
+
+The chart deploys the node worker by default. It sets
+`recursiveReadOnly: Enabled` on `/host`. If the node cannot make the full
+mount read-only, the worker does not start on that node. See the Kubernetes
+documentation on
+https://kubernetes.io/docs/concepts/storage/volumes/#recursive-read-only-mounts[recursive read-only mounts].
+
+If you do not need node scans, set `controller.nodeScan.enabled: false`.
+The chart then omits the node worker, and these requirements do not apply.
 
 [#_bundled-components]
 == Bundled components
